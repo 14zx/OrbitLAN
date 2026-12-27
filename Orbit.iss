@@ -35,10 +35,16 @@ Name: "{userdesktop}\Orbit LAN"; Filename: "{app}\OrbitLAN.exe"; Tasks: desktopi
 Root: HKCU; Subkey: "Software\Classes\orbitlan"; ValueType: string; ValueName: ""; ValueData: "URL:Orbit LAN"; Flags: uninsdeletekey
 Root: HKCU; Subkey: "Software\Classes\orbitlan"; ValueType: string; ValueName: "URL Protocol"; ValueData: ""
 Root: HKCU; Subkey: "Software\Classes\orbitlan\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\OrbitLAN.exe"" ""%1"""
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueName: "OrbitLAN"; ValueType: none; Flags: dontcreatekey uninsdeletevalue
 [Run]
 Filename: "{app}\OrbitLAN.exe"; Description: "{cm:LaunchProgram,Orbit LAN}"; Flags: postinstall nowait skipifsilent
-Filename: "{app}\OrbitLAN.exe"; Flags: nowait; Check: IsUpdate
+Filename: "{app}\OrbitLAN.exe"; Parameters: "{code:RestartArgs}"; Flags: nowait; Check: IsUpdate
 [Code]
+function RestartArgs(Param: String): String;
+begin
+ Result := '';
+ if ExpandConstant('{param:ORBITTRAY|0}') = '1' then Result := '--tray';
+end;
 function IsUpdate: Boolean;
 begin
  Result := WizardSilent and (ExpandConstant('{param:ORBITUPDATE|0}') = '1');

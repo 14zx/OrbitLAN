@@ -8,6 +8,40 @@ using System.Threading.Tasks;
 using System.Security.Cryptography;
 using System.Text.RegularExpressions;
 partial class Orbit {
+ const string RunKey=@"Software\Microsoft\Windows\CurrentVersion\Run";
+ bool exitRequested, startHidden;
+ bool closeToTray=true;
+ string CloseFlag(){return Path.Combine(roomRoot,"exit-on-close");}
+ string LoginCommand(){return "\""+Application.ExecutablePath+"\" --tray";}
+ bool LoginEnabled(){
+ return String.Equals(Convert.ToString(Microsoft.Win32.Registry.GetValue(@"HKEY_CURRENT_USER\"+RunKey,"OrbitLAN","")),LoginCommand(),StringComparison.OrdinalIgnoreCase);
+ }
+ void SaveOptions(bool resume,bool login,bool toTray){
+ SetResume(resume);
+ if(toTray)File.Delete(CloseFlag());else File.WriteAllText(CloseFlag(),"exit");
+ closeToTray=toTray;
+ if(login!=LoginEnabled()){
+ using(var key=Microsoft.Win32.Registry.CurrentUser.CreateSubKey(RunKey)){
+ if(login)key.SetValue("OrbitLAN",LoginCommand());else key.DeleteValue("OrbitLAN",false);
+ }}
+ }
+ void ExitOrbit(){exitRequested=true;Close();}
+ void HideToTray(){tray.Visible=true;Hide();}
+ void RunInTray(bool test){
+ startHidden=true;
+ var handle=Handle;
+ tray.Visible=true;
+ FormClosed+=delegate{Application.ExitThread();};
+ BeginInvoke((Action)delegate{
+ if(!test){Startup(true);return;}
+ bool pass=!Visible&&tray.Visible&&LoginCommand().EndsWith("\" --tray");
+ RestoreWindow();pass&=Visible&&!tray.Visible;
+ closeToTray=true;Close();pass&=!Visible&&tray.Visible&&!closing;
+ Environment.ExitCode=pass?0:1;
+ ExitOrbit();
+ });
+ Application.Run();
+ }
  const string ReleaseKey="<RSAKeyValue><Modulus>txZXgQycjPLBREmZE3gX1mSxzmNozQhl3Oa4RusB2ZDFoN/L59b8tidNLVdDzTtU7uqaz5Ad3u1zxUOo8pnwdSeBhvVvCkxOxVKFv3zlRBOuFpNO1lYIJhN7FGaNMzid3BrFDgNpFu4fqwEUu4TuR0BkOonNvw9kkC8otXq+sx32FiNs1bVN4+s5LwpYTwc9qGxpOBZ/Q90JwMP88G6wsKYyOahGzOjVIkcsZgPd+m89dl3ROeOneRqxYDf5wORmKQlCJvC7B9Y83cIayGPDQUWOuUnim6oQM/k5QQyigRfb6ebN2nv0zDTfs/6/BpJCMg0tBscww1agq3JWnHrtP59lldDGNWxA5aF/ESZoiSylUQjcbzEHgheR2gEwNSxHSn1aoYmvR0F2EzVRnWaNbUmfN/y0kh75aMkAKAnHN23KLvVaRt3kjNDlfge9EXa21algIAfn81aFqTxG0Gmyg8PXSi18yyKuDbBxeQ5HPxGa+d4+JQLdZs3MrkP9cmwh</Modulus><Exponent>AQAB</Exponent></RSAKeyValue>";
  const string Releases="https://github.com/14zx/OrbitLAN/releases/";
  string LastPath(){return Path.Combine(roomRoot,"last-"+Account()+".txt");}
@@ -60,9 +94,9 @@ partial class Orbit {
  using(var locked=new FileStream(setup,FileMode.Open,FileAccess.Read,FileShare.Read)){
  if(!Matches(setup,digest))throw new Exception("Ошибка проверки установщика.");
  if(closing||manual||proc!=null||busy||!Enabled)return false;
- Process.Start(new ProcessStartInfo(setup,"/SILENT /NORESTART /NOCLOSEAPPLICATIONS /ORBITUPDATE=1 /DIR=\""+Application.StartupPath+"\""){UseShellExecute=false,WorkingDirectory=folder});
+ Process.Start(new ProcessStartInfo(setup,"/SILENT /NORESTART /NOCLOSEAPPLICATIONS /ORBITUPDATE=1 "+(startHidden&&!Visible?"/ORBITTRAY=1 ":"")+"/DIR=\""+Application.StartupPath+"\""){UseShellExecute=false,WorkingDirectory=folder});
  }
- Close();return true;
+ ExitOrbit();return true;
  }catch(Exception e){if(!closing)Note("Обновление отложено. "+e.Message);return false;}
  }
  async void Startup(bool normal){
