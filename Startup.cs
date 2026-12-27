@@ -204,7 +204,7 @@ partial class Orbit {
  releaseTimer.Tick+=PeriodicCheck;releaseTimer.Start();
  if(normal&&!startHidden){
   var check=CheckRelease(false);await Task.WhenAny(check,Task.Delay(4000));
-  if(!manual&&!closing&&Visible&&available!=null&&CanInstall()&&await OfferAndInstall())return;
+  if(!webModal&&!manual&&!closing&&Visible&&available!=null&&CanInstall()&&await OfferAndInstall())return;
  }else PeriodicCheck(this,EventArgs.Empty);
  while(installing&&!closing)await Task.Delay(150);
  if(closing)return;

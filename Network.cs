@@ -32,7 +32,9 @@ partial class Orbit {
  string NicPath(){return Path.Combine(roomRoot,"adapter.txt");}
  string SelectedNic(){return File.Exists(NicPath())?File.ReadAllText(NicPath()).Trim():"";}
  void SaveNic(ComboBox box){
-  var net=(Nic)box.SelectedItem;
+  SaveAdapter((Nic)box.SelectedItem);
+ }
+ void SaveAdapter(Nic net){
   Directory.CreateDirectory(roomRoot);
   if(net.id=="")File.Delete(NicPath());else File.WriteAllText(NicPath(),net.id);
  }
@@ -47,16 +49,36 @@ partial class Orbit {
   var note=new Label{Left=22,Top=252,Width=486,Height=53,ForeColor=muted,Font=new Font("Segoe UI",9),Text="Ручной выбор ограничивает внешний трафик Porthole и требует прав администратора. Если VPN перехватывает маршрут, соединение может не установиться."};
   f.Controls.AddRange(new Control[]{label,box,note});return box;
  }
+ string ServicePath{get{return Path.Combine(roomRoot,"use-lan-service");}}
+ bool UseService{get{return File.Exists(ServicePath);}}
+ void SaveService(bool enabled){
+  Directory.CreateDirectory(roomRoot);
+  if(enabled)File.WriteAllText(ServicePath,"service");else File.Delete(ServicePath);
+  if(!active&&!busy&&!preparing&&(!enabled||filterNic!=SelectedNic()))ReleaseFilter();
+ }
+ string filterNic="";
  Process filterProcess;
  Event filterStop;
+ void EndSessionFilter(){
+  try{
+   if(closing||filterNic==""||!UseService||filterProcess==null||filterProcess.HasExited||filterNic!=SelectedNic())ReleaseFilter();
+  }catch(IOException){ReleaseFilter();}catch(UnauthorizedAccessException){ReleaseFilter();}
+ }
  void ReleaseFilter(){
+  filterNic="";
   if(filterStop!=null){filterStop.Set();filterStop.Dispose();filterStop=null;}
   if(filterProcess!=null){filterProcess.Dispose();filterProcess=null;}
  }
  async Task RestrictAdapter(){
-  var id=SelectedNic();if(id=="")return;
+  var id=SelectedNic();
+  if(id==""||filterNic!=id||!UseService)ReleaseFilter();
+  if(id=="")return;
   var selected=Interfaces().Find(n=>n.id==id);
   if(selected==null)throw new Exception("Выбранный адаптер недоступен. Проверьте настройки Orbit.");
+  if(filterProcess!=null&&!filterProcess.HasExited&&filterNic==id){
+   Note("Фильтр Orbit уже активен: "+selected.title);return;
+  }
+  ReleaseFilter();
   var tool=Path.Combine(Application.StartupPath,"OrbitAdapter.exe");
   if(!File.Exists(tool))throw new Exception("Нет OrbitAdapter.exe. Переустановите Orbit LAN.");
   Note("Адаптер "+selected.title+". Подтвердите временный фильтр Windows.");
@@ -69,7 +91,7 @@ partial class Orbit {
    for(int i=0;i<100;i++){
     if(closing||p!=filterProcess)throw new OperationCanceledException();
     if(p.HasExited)throw new Exception("Фильтр Windows не запущен (0x"+p.ExitCode.ToString("X8")+"). Проверьте адаптер.");
-    if(ready.WaitOne(0)){Note("Фильтр Orbit активен: "+selected.title);return;}
+    if(ready.WaitOne(0)){filterNic=id;Note("Фильтр Orbit активен: "+selected.title);return;}
     await Task.Delay(100);
    }
    throw new Exception("Нет ответа фильтра Windows. Запуск отменён.");

@@ -26,7 +26,7 @@ partial class Orbit {
  void Broadcast(){
   if(!live||sampleMode)return;SaveHost();
   if(!guest&&self==listening&&current!=null&&key!="")Presence(players.Count+"/"+current.Limit);
-  if(announce&&self!=""&&players.Count>1)announce=!Command("chat OrbitLAN/VER1 4.1.0 "+(Allow()?"1":"0"));
+  if(announce&&self!=""&&players.Count>1)announce=!Command("chat OrbitLAN/VER1 4.2.0 "+(Allow()?"1":"0"));
  }
  void SendChat(){
   string s=Short(message.Text,250);
@@ -76,7 +76,7 @@ partial class Orbit {
   using(var pic=p.avatar==null?null:new Bitmap(p.avatar)){
    var title=new Label{Left=85,Top=22,Width=395,Height=42,Font=new Font("Segoe UI Semibold",16),AutoEllipsis=true,UseMnemonic=false,Text=(IsOwner(p)?"♛ ":"")+NameOf(p.id)};
    var avatar=new PictureBox{Left=21,Top=17,Width=49,Height=49,SizeMode=PictureBoxSizeMode.Zoom,Image=pic,BackColor=field};
-   var info=new Label{Left=22,Top=82,Width=460,Height=170,ForeColor=muted,UseMnemonic=false,Text=(p.ip??"IP ещё не получен")+"    ·    "+(PlayerRoute(p)??"LAN")+"    ·    Orbit "+(p.id==self?"4.1.0":p.stats.version)+"\r\nSteam ID   "+p.id+"\r\n"+(p.id==self?"":Details(p)+"\r\n"+Loss(p)+"    ·    "+Change(p))};
+   var info=new Label{Left=22,Top=82,Width=460,Height=170,ForeColor=muted,UseMnemonic=false,Text=(p.ip??"IP ещё не получен")+"    ·    "+(PlayerRoute(p)??"LAN")+"    ·    Orbit "+(p.id==self?"4.2.0":p.stats.version)+"\r\nSteam ID   "+p.id+"\r\n"+(p.id==self?"":Details(p)+"\r\n"+Loss(p)+"    ·    "+Change(p))};
    if(p.offline)info.Text="Не в сети · вышел в "+p.left.ToString("HH:mm")+"\r\nSteam ID   "+p.id;
    f.Controls.AddRange(new Control[]{title,avatar,info});
    Action4(f,"Профиль Steam",22,258,165,delegate{try{Process.Start("https://steamcommunity.com/profiles/"+p.id);}catch{Note("Не удалось открыть профиль.");}}).Enabled=Regex.IsMatch(p.id,@"^\d{17}$");

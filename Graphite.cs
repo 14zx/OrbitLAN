@@ -139,6 +139,7 @@ partial class Orbit {
  void RefreshPage(){
   if(space==null||IsDisposed)return;
   Room r=viewed;bool on=InSession,raw=!on&&r==null&&guest&&code.TextLength>0;
+  webDirty=true;
   roomsTitle.Text="КОМНАТЫ    "+rooms.Count;picker.Invalidate();
   roomTitle.Text=r!=null?r.Name:raw||on&&guest?"Приглашение":"Твои комнаты";
   meta.Text=r==null?(on?"Подключение…":"Orbit LAN   /   Виртуальная сеть"):StateOf(r)+"   ·   "+(r.Guest?"Хост  "+(r.HostName??"Steam"):"Вы хост");
@@ -175,7 +176,7 @@ partial class Orbit {
  }
  int nextRoute=-1;
  string nextId,nextLink,nextAccount;
- bool SwitchTo(Room r,string link,int preferred=-1){
+ bool SwitchTo(Room r,string link,int preferred=-1,bool confirmed=false){
   if(preparing||installing||closing||nextAccount!=null||busy&&proc==null){Note("Дождитесь завершения текущей операции.");return false;}
   if(!Online()){Note("Сначала войдите в Steam.");return false;}
   if(r!=null&&r.Owner!=Account())return false;
@@ -188,7 +189,7 @@ partial class Orbit {
    if(current!=null&&(r==current||guest&&link==Invite(current))){Populate(current);SelectRoom(current);return true;}
    var p=proc;if(p==null||!start.Enabled)return false;
    string msg=guest?"Вы выйдете из текущей комнаты.":"Текущая комната закроется для всех участников.";
-   if(MessageBox.Show(this,msg+"\nПерейти в «"+(r==null?"Приглашение":r.Name)+"»?","Сменить сеть",MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)!=DialogResult.Yes||proc!=p)return false;
+   if(!confirmed&&MessageBox.Show(this,msg+"\nПерейти в «"+(r==null?"Приглашение":r.Name)+"»?","Сменить сеть",MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)!=DialogResult.Yes||proc!=p)return false;
    QueueSwitch(r,link,preferred);return true;
   }
   if(link!=null){LoadSteamInvite(link);if(preferred>=0&&current==null)route.SelectedIndex=preferred;}

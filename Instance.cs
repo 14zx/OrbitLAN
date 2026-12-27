@@ -39,7 +39,7 @@ partial class Orbit {
    Note("Некорректная ссылка Orbit LAN.");return;
   }
   manual=true;
-  if(installing||busy||proc!=null||preparing||!Enabled){QueueInvite(link);return;}
+  if(webModal||installing||busy||proc!=null||preparing||!Enabled){QueueInvite(link);return;}
   LoadSteamInvite(link);
   Note("Приглашение получено. Подтвердите подключение.");
  }

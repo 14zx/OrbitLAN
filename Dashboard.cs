@@ -99,15 +99,18 @@ partial class Orbit {
    Action4(f,"Отмена",22,161,155,()=>f.Close());
    Action4(f,"Переподключиться",189,161,289,delegate{
     int i=box.SelectedIndex;if(session!=proc||!live)return;
+    ApplyRoute(i);f.Close();
+   }).BackColor=blue;
+   f.ShowDialog(this);
+  }
+ }
+ void ApplyRoute(int i){
     if(i!=route.SelectedIndex){
      if(!Command("relay "+new[]{"default","prefer-direct","force-relay"}[i]))return;
      route.SelectedIndex=i;
      if(current!=null){current.Route=i;try{SaveRoom(current);}catch{Note("Маршрут выбран до выхода.");}}
     }
-    Command("reconnect");f.Close();
-   }).BackColor=blue;
-   f.ShowDialog(this);
-  }
+    Command("reconnect");
  }
  class Sample{
   public DateTime time=DateTime.UtcNow;public int value;
@@ -158,7 +161,7 @@ partial class Orbit {
   graph.Invalidate();
  }
  string Report(){
-  var lines=new List<string>{"Orbit LAN 4.1.0 · "+route.Text+" · "+players.Count};
+  var lines=new List<string>{"Orbit LAN 4.2.0 · "+route.Text+" · "+players.Count};
   foreach(var p in players.Values)if(p.id!=self){
    var r=PlayerRoute(p)??"—";if(r.StartsWith("Relay"))r="Steam Relay";
    lines.Add("Канал "+lines.Count+" · "+r+"\r\n"+Details(p)+"\r\n"+Loss(p));

@@ -22,9 +22,19 @@ Compression=lzma2
 [Languages]
 Name: "ru"; MessagesFile: "compiler:Languages\Russian.isl"
 Name: "en"; MessagesFile: "compiler:Default.isl"
+[CustomMessages]
+ru.LanService=Использовать службу Virtual LAN (Windows запросит разрешение при первом подключении)
+en.LanService=Use the Virtual LAN service (Windows will ask for approval on first connection)
 [Tasks]
+Name: lanservice; Description: "{cm:LanService}"; Flags: unchecked; Check: not WizardSilent and not IsUpgrade
 Name: desktopicon; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
 [Files]
+Source: "version.txt"; DestDir: "{localappdata}\OrbitLAN\rooms-v1"; DestName: "use-lan-service"; Tasks: lanservice; Flags: onlyifdoesntexist; Check: not WizardSilent
+Source: "build\Microsoft.Web.WebView2.Core.dll"; DestDir: "{app}"; Flags: ignoreversion
+Source: "build\Microsoft.Web.WebView2.WinForms.dll"; DestDir: "{app}"; Flags: ignoreversion
+Source: "build\WebView2Loader.dll"; DestDir: "{app}"; Flags: ignoreversion
+Source: "build\web\LICENSE.txt"; DestDir: "{app}\licenses"; DestName: "WebView2-LICENSE.txt"; Flags: ignoreversion
+Source: "build\web\NOTICE.txt"; DestDir: "{app}\licenses"; DestName: "WebView2-NOTICE.txt"; Flags: ignoreversion
 Source: "build\OrbitMesh.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "engine\COPYING"; DestDir: "{app}\licenses"; Flags: ignoreversion
 Source: "engine\NOTICE.txt"; DestDir: "{app}\licenses"; Flags: ignoreversion
@@ -53,4 +63,9 @@ end;
 function IsUpdate: Boolean;
 begin
  Result := WizardSilent and (ExpandConstant('{param:ORBITUPDATE|0}') = '1');
+end;
+
+function IsUpgrade: Boolean;
+begin
+  Result := FileExists(ExpandConstant('{app}\OrbitLAN.exe'));
 end;
