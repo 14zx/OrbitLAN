@@ -34,7 +34,7 @@ partial class Orbit:Form {
  Button routeMenu; Label inviteInfo; ComboBox route; Button kick; CheckBox wider;
  static Bitmap FetchAvatar(string id){
  using(var client=new WebClient()){
- client.Headers["User-Agent"]="OrbitLAN/3.12.2";
+ client.Headers["User-Agent"]="OrbitLAN/3.12.3";
  string xml=client.DownloadString("https://steamcommunity.com/profiles/"+id+"/?xml=1");
  var match=Regex.Match(xml,@"<avatarMedium>\s*(?:<!\[CDATA\[)?(https://avatars(?:\.[a-z0-9-]+)?\.steamstatic\.com/[a-fA-F0-9]{40}_medium\.jpg)");
  if(!match.Success)return null;
@@ -552,7 +552,7 @@ partial class Orbit:Form {
  if(choice==0||(choice!=appId&&(busy||proc!=null||preparing)))return;
  if(choice==appId){try{SaveOptions(resume.Checked,login.Checked,toTray.Checked);f.Close();}catch(Exception ex){MessageBox.Show(f,ex.Message);}return;}
  if(MessageBox.Show(f,"Сохранить AppID "+choice+" и перезапустить Orbit? Приглашения в очереди будут сброшены.","Настройки Steam",MessageBoxButtons.YesNo,MessageBoxIcon.Question)!=DialogResult.Yes)return;
- try{Directory.CreateDirectory(roomRoot);using(var guard=new FileStream(Path.Combine(roomRoot,"active.lock"),FileMode.OpenOrCreate,FileAccess.ReadWrite,FileShare.None)){StoreId(PrefPath(),choice);SaveOptions(resume.Checked,login.Checked,toTray.Checked);}pump.Stop();EndListen();Process.Start(Application.ExecutablePath);f.Close();BeginInvoke((Action)ExitOrbit);}
+ try{Directory.CreateDirectory(roomRoot);using(var guard=new FileStream(Path.Combine(roomRoot,"active.lock"),FileMode.OpenOrCreate,FileAccess.ReadWrite,FileShare.None)){StoreId(PrefPath(),choice);SaveOptions(resume.Checked,login.Checked,toTray.Checked);}pump.Stop();EndListen();restartAfterExit=true;f.Close();BeginInvoke((Action)ExitOrbit);}
  catch(Exception ex){pump.Start();MessageBox.Show(f,ex.Message);}
  };
  if(proc!=null||busy||preparing){search.Enabled=list.Enabled=reset.Enabled=false;info.Text="Для смены игры в Steam завершите сеанс. Настройки запуска и трея можно изменить сейчас.";}
@@ -596,7 +596,7 @@ partial class Orbit:Form {
  return ok&&a.tray==null&&a.proc==null&&a.closing;
  }
  public Orbit(){appId=LoadId(PrefPath());joinSteam=Run;Dark(this);
- Text="Orbit LAN   /   3.12.2";BackColor=bg;ClientSize=new Size(1196,678);FormBorderStyle=FormBorderStyle.FixedSingle;MaximizeBox=false;StartPosition=FormStartPosition.CenterScreen;
+ Text="Orbit LAN   /   3.12.3";BackColor=bg;ClientSize=new Size(1196,678);FormBorderStyle=FormBorderStyle.FixedSingle;MaximizeBox=false;StartPosition=FormStartPosition.CenterScreen;
  DoubleBuffered=true;Paint+=WindowPaint; L(82,12,240,"Orbit LAN",17,39).ForeColor=Color.White; settings=B(260,12,228,"Настройки  ·  "+(appId==480?"Spacewar":("ID "+appId)),AppSettings,38);steamState=L(827,21,202,"");steam=B(1028,12,145,"Открыть Steam",delegate{try{Process.Start("steam://open/main");}catch{Note("Запустите клиент Steam вручную.");}},38);
  SteamStatus();var timer=new Timer{Interval=4000};timer.Tick+=delegate{SteamStatus();};timer.Start();
  
@@ -889,7 +889,12 @@ private_network = 'off'
  case "version_mismatch":Note("Версии Porthole различаются.");break;
  }}catch{Note("Не удалось прочитать событие Porthole.");}
  }
- [STAThread] static void Main(string[] args){ServicePointManager.SecurityProtocol=SecurityProtocolType.Tls12;if(args.Length==1&&args[0]=="--mock"){Environment.ExitCode=Console.ReadLine()=="quit"?0:2;return;}Application.EnableVisualStyles();var a=new Orbit();
+ [STAThread] static void Main(string[] args){ServicePointManager.SecurityProtocol=SecurityProtocolType.Tls12;if(args.Length==1&&args[0]=="--mock"){Environment.ExitCode=Console.ReadLine()=="quit"?0:2;return;}Application.EnableVisualStyles();
+ if(args.Length==1&&args[0]=="--instance-test"){Environment.ExitCode=InstanceTest()?0:1;return;}
+ if(args.Length!=1||!args[0].StartsWith("--")||!args[0].EndsWith("-test")){Launch(args);return;}
+ using(var a=new Orbit())RunMain(a,args);}
+ static void RunMain(Orbit a,string[] args){
+ if(args.Length==1&&args[0]=="--tray-start-test"){a.SetupTray();a.RunInTray(true);return;}
  if(args.Length==1&&args[0]=="--avatar-test"){try{using(var pic=FetchAvatar("76561197960435530"))Environment.ExitCode=pic==null?1:0;}catch{Environment.ExitCode=2;}return;}
  if(args.Length==1&&args[0]=="--tray-test"){Environment.ExitCode=TrayTest(a)?0:1;return;}
  if(args.Length==1&&args[0]=="--stop-test"){
@@ -935,7 +940,6 @@ private_network = 'off'
  a.code.Text=link+" --auto-approve";ok&=a.ParseLink()==null;
  a.Mode(false);a.wider.Checked=true;ok&=a.Args().Contains("--visibility public --password "+a.secret);ok&=a.secret!=pw;a.Receive("invite only (code: 1044)");ok&=a.log.Text.Contains("1044.");a.Close();Environment.ExitCode=ok?0:1;return;}
  try{a.Register();}catch{a.Note("Не удалось зарегистрировать ссылки. Вставьте приглашение вручную.");}
- if(args.Length==1&&args[0]=="--tray-start-test"){a.SetupTray();a.RunInTray(true);return;}
  if(args.Length==1&&args[0]=="--tray"){a.SetupTray();a.RunInTray(false);return;}
  if(args.Length>0){a.Mode(true);if(args.Length==1&&args[0].Length<160)a.code.Text=args[0];if(a.ParseLink()==null){a.code.Clear();a.Note("Нужна новая ссылка Orbit LAN 3.");}else{var found=a.rooms.Find(x=>x.Guest&&Invite(x)==a.code.Text.Trim());if(found!=null){a.Populate(found);a.SelectRoom(found);}a.Note("Приглашение получено. Подтвердите подключение.");}}
  a.SetupTray();a.Shown+=delegate{a.Startup(args.Length==0);};Application.Run(a);}
