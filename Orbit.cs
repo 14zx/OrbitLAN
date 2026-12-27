@@ -14,7 +14,7 @@ using System.Text.RegularExpressions;
 using System.Web.Script.Serialization;
 using System.Collections.Generic;
 partial class Orbit:Form {
- Color bg=ColorTranslator.FromHtml("#10151F"),panel=ColorTranslator.FromHtml("#1A2130"),blue=ColorTranslator.FromHtml("#4C86F0"),field=Color.FromArgb(42,53,73),muted=ColorTranslator.FromHtml("#B3BAC4");
+ Color bg=ColorTranslator.FromHtml("#090E19"),panel=ColorTranslator.FromHtml("#141D2C"),blue=ColorTranslator.FromHtml("#356CE9"),field=Color.FromArgb(34,47,69),muted=ColorTranslator.FromHtml("#B3BAC4");
  Button host,join,start,copy,paste,steam;
  TextBox code,log;
 
@@ -23,7 +23,7 @@ partial class Orbit:Form {
  bool guest,live;
  string dir=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"OrbitLAN","4.0.0-roster");
  string exe {get{return Path.Combine(dir,"porthole.exe");}}
- void Round(Control c,int r){var p=new GraphicsPath();int w=c.Width-2*r-1,h=c.Height-2*r-1;for(int i=0;i<4;i++)p.AddArc(i==1||i==2?w:0,i>1?h:0,r*2,r*2,180+90*i,90);p.CloseFigure();c.Region=new Region(p);p.Dispose();}
+ void Round(Control c,int r){var p=new GraphicsPath();int w=c.Width-2*r-1,h=c.Height-2*r-1;for(int i=0;i<4;i++)p.AddArc(i==1||i==2?w:0,i>1?h:0,r*2,r*2,180+90*i,90);p.CloseFigure();var previous=c.Region;c.Region=new Region(p);if(previous!=null)previous.Dispose();p.Dispose();}
  T Put<T>(T c,int x,int y,int w,int h,string t,int size=11) where T:Control {
  c.Font=new Font("Segoe UI",size);c.SetBounds(x,y,w,h);c.Text=t;c.ForeColor=Color.White;c.BackColor=field;Controls.Add(c);c.BringToFront();return c;}
  Label L(int x,int y,int w,string s,int size=10,int h=26){var l=Put(new Label(),x,y,w,h,s,size);l.BackColor=panel;l.ForeColor=muted;return l;}
@@ -34,7 +34,7 @@ partial class Orbit:Form {
  Button routeMenu; Label inviteInfo; ComboBox route; Button kick; CheckBox wider;
  static Bitmap FetchAvatar(string id){
  using(var client=new WebClient()){
- client.Headers["User-Agent"]="OrbitLAN/3.14.1";
+ client.Headers["User-Agent"]="OrbitLAN/4.0.0";
  string xml=client.DownloadString("https://steamcommunity.com/profiles/"+id+"/?xml=1");
  var match=Regex.Match(xml,@"<avatarMedium>\s*(?:<!\[CDATA\[)?(https://avatars(?:\.[a-z0-9-]+)?\.steamstatic\.com/[a-fA-F0-9]{40}_medium\.jpg)");
  if(!match.Success)return null;
@@ -52,7 +52,7 @@ partial class Orbit:Form {
  if(guest||!live||self==""||p==null||p.id==self||!Regex.IsMatch(p.id,@"\A[0-9]{1,20}\z")||!players.TryGetValue(p.id,out current)||current!=p)return null;
  return "kick "+p.id;
  }
- void UpdateKick(){inviteSteam.Visible=!guest&&live&&self!=""&&key!="";kick.Visible=!guest&&live&&self!="";kick.Enabled=KickCommand(rows.SelectedItem as Player)!=null;}
+ void UpdateKick(){inviteSteam.Visible=CanInvite();kick.Visible=false;kick.Enabled=KickCommand(rows.SelectedItem as Player)!=null;}
  void KickSelected(){
  var p=rows.SelectedItem as Player;var command=KickCommand(p);var session=proc;
  if(command==null||session==null)return;
@@ -63,32 +63,32 @@ partial class Orbit:Form {
  catch(Exception){Note("Комната уже закрыта или соединение прервано.");}
  }
  void PaintAvatar(Graphics g,Player p,string name,int y){
- var rect=new Rectangle(3,y+6,33,33);var save=g.Save();g.SmoothingMode=SmoothingMode.AntiAlias;
+ var rect=R(3,y,6,33,33);var save=g.Save();g.SmoothingMode=SmoothingMode.AntiAlias;
  using(var circle=new GraphicsPath()){circle.AddEllipse(rect);g.SetClip(circle,CombineMode.Intersect);
  if(p.avatar!=null){g.InterpolationMode=InterpolationMode.HighQualityBicubic;g.DrawImage(p.avatar,rect);}
  else{using(var b=new SolidBrush(Color.FromArgb(53,85,134)))g.FillRectangle(b,rect);
  TextRenderer.DrawText(g,System.Globalization.StringInfo.GetNextTextElement(name),rows.Font,rect,Color.White,TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter|TextFormatFlags.NoPrefix);}}
  g.Restore(save);
  }
- class Player{public int lan=-1,failed;public bool probing,reported;public DateTime measured,nextProbe;public Bitmap avatar;public string id,name,ip,via;public int ping=-1;public DateTime seen;}
+ class Player{public Metrics stats=new Metrics();public int lan=-1,failed;public bool probing,reported;public DateTime measured,nextProbe;public Bitmap avatar;public string id,name,ip,via;public int ping=-1;public DateTime seen;}
  Dictionary<string,Player> players=new Dictionary<string,Player>();
  string self="";
  Label count,empty;
  ListBox rows;
  Player FindPlayer(string id){
- Player p;if(!players.TryGetValue(id,out p)){p=new Player{id=id};players[id]=p;rows.Items.Add(p);LoadAvatar(p);}return p;}
+ Player p;if(!players.TryGetValue(id,out p)){p=new Player{id=id};players[id]=p;rows.Items.Add(p);if(!sampleMode)LoadAvatar(p);}return p;}
  void RemovePlayer(string id){CloseWorld(id);Player p;if(players.TryGetValue(id,out p)){rows.Items.Remove(p);players.Remove(id);if(p.avatar!=null)p.avatar.Dispose();}}
  void UpdateRows(){
- count.Text="Участники   ·   "+players.Count;empty.Visible=players.Count==0;rows.Invalidate();UpdateKick();
+ if(!active)count.Text="Участники   ·   "+players.Count;empty.Visible=active&&players.Count==0;rows.Invalidate();UpdateKick();
  }
  void SetupRoster(){
  Paint+=delegate(object sender,PaintEventArgs e){using(var b=new SolidBrush(panel))using(var p=new GraphicsPath()){p.AddArc(776,82,32,32,180,90);p.AddArc(1142,82,32,32,270,90);p.AddArc(1142,574,32,32,0,90);p.AddArc(776,574,32,32,90,90);p.CloseFigure();e.Graphics.FillPath(b,p);}};
  count=L(796,100,352,"Участники   ·   0",16,36);count.ForeColor=Color.White;
- L(835,159,115,"Ник Steam");L(958,159,118,"IP в LAN");L(1090,159,67,"Пинг");
- rows=Put(new ListBox{DrawMode=DrawMode.OwnerDrawFixed,ItemHeight=46,BorderStyle=BorderStyle.None,IntegralHeight=false},793,190,369,276,"");
+ L(835,144,115,"Ник Steam");L(958,144,118,"IP в LAN");L(1090,144,67,"Пинг");
+ rows=Put(new ListBox{DrawMode=DrawMode.OwnerDrawFixed,ItemHeight=46,BorderStyle=BorderStyle.None,IntegralHeight=false},793,172,369,184,"");
  inviteSteam=B(797,485,222,"Пригласить из Steam",()=>FriendsDialog(false));inviteSteam.BackColor=blue;inviteSteam.Visible=false;kick=B(1029,485,123,"Исключить",KickSelected);kick.BackColor=Color.FromArgb(153,54,67);kick.Visible=false;rows.SelectedIndexChanged+=delegate{UpdateKick();};rows.BackColor=panel;rows.DrawItem+=DrawPlayer;
  empty=L(799,245,342,"После входа в комнату здесь появятся участники сети.",11,75);empty.TextAlign=ContentAlignment.MiddleCenter;
- L(797,548,355,"Двойной щелчок по игроку копирует его IP.\nПКМ копирует адрес мира Minecraft.",9,48);
+
  rows.MouseUp+=delegate(object o,MouseEventArgs ev){if(ev.Button!=MouseButtons.Right)return;int ix=rows.IndexFromPoint(ev.Location);if(ix<0)return;var pl=(Player)rows.Items[ix];WorldBridge b;if(bridges.TryGetValue(pl.id,out b)){try{Clipboard.SetText(b.ip+":"+b.port);Note("Адрес мира скопирован. Вставьте в «Прямое подключение».");}catch{Note("Буфер обмена занят.");}}else Note("Объявление мира ещё не получено.");};rows.DoubleClick+=delegate{var p=rows.SelectedItem as Player;if(p!=null&&!String.IsNullOrEmpty(p.ip))try{Clipboard.SetText(p.ip);Note("IP скопирован.");}catch{Note("Буфер обмена занят.");}};
  }
  void DrawPlayer(object sender,DrawItemEventArgs e){
@@ -96,14 +96,14 @@ partial class Orbit:Form {
  using(var b=new SolidBrush((e.State&DrawItemState.Selected)!=0?field:panel))e.Graphics.FillRectangle(b,e.Bounds);
  var f=TextFormatFlags.NoPrefix|TextFormatFlags.VerticalCenter|TextFormatFlags.EndEllipsis|TextFormatFlags.SingleLine;
  string name=String.IsNullOrWhiteSpace(p.name)||p.name==p.id?(p.id==self?"Вы":p.id):p.name+(p.id==self?" (вы)":"");
- PaintAvatar(e.Graphics,p,name,y);TextRenderer.DrawText(e.Graphics,name,rows.Font,new Rectangle(42,y,118,45),p.id==self?Color.LightSkyBlue:Color.White,f);
- var via=PlayerRoute(p);TextRenderer.DrawText(e.Graphics,p.ip??"—",hint.Font,new Rectangle(162,y,130,via==null?45:24),muted,f);
- if(via!=null)TextRenderer.DrawText(e.Graphics,via,Font,new Rectangle(162,y+23,128,20),Color.LightSkyBlue,f);bool valid=p.id!=self&&p.ping>=0&&(DateTime.UtcNow-p.seen).TotalSeconds<15;
+ PaintAvatar(e.Graphics,p,name,y);if(IsOwner(p))name="♛ "+name;TextRenderer.DrawText(e.Graphics,name,rows.Font,R(42,y,0,118,24),p.id==self?Color.LightSkyBlue:Color.White,f);
+ TextRenderer.DrawText(e.Graphics,Rate(p),Font,R(42,y,23,118,20),muted,f);var via=PlayerRoute(p);TextRenderer.DrawText(e.Graphics,p.ip??"—",hint.Font,R(162,y,0,130,via==null?45:24),muted,f);
+ if(via!=null)TextRenderer.DrawText(e.Graphics,via,Font,R(162,y,23,128,20),Color.LightSkyBlue,f);bool valid=p.id!=self&&p.ping>=0&&(DateTime.UtcNow-p.seen).TotalSeconds<15;
  bool lan=p.id!=self&&p.lan>=0&&(DateTime.UtcNow-p.measured).TotalSeconds<12;
  int value=lan?p.lan:valid?p.ping:-1;
- TextRenderer.DrawText(e.Graphics,value<0?"—":value+" мс",hint.Font,new Rectangle(289,y,71,value<0?45:24),value<0?muted:value<100?Color.LightGreen:Color.SandyBrown,f);
- if(value>=0)TextRenderer.DrawText(e.Graphics,lan?"LAN":"Steam",hint.Font,new Rectangle(289,y+22,71,21),muted,f);
- using(var pen=new Pen(field))e.Graphics.DrawLine(pen,0,y+45,360,y+45);
+ TextRenderer.DrawText(e.Graphics,value<0?"—":value+" мс",hint.Font,R(289,y,0,71,value<0?45:24),value<0?muted:value<100?Color.LightGreen:Color.SandyBrown,f);
+ if(value>=0)TextRenderer.DrawText(e.Graphics,lan?"LAN":"Steam",hint.Font,R(289,y,22,71,21),muted,f);
+ using(var pen=new Pen(field))e.Graphics.DrawLine(pen,0,y+U(45),U(360),y+U(45));
  }
  void RefreshPlayers(){
  if(proc==null||!live)return;
@@ -114,8 +114,9 @@ partial class Orbit:Form {
  if(ev=="steam_id"){self=id;FindPlayer(id);}
  if(ev=="members"){
  foreach(var item in (System.Collections.IEnumerable)d["members"]){var m=(Dictionary<string,object>)item;FindPlayer(m["steam_id"].ToString()).name=Convert.ToString(m["name"]);}}
- if(ev=="member"){syncAfter=DateTime.MinValue;if((bool)d["present"])FindPlayer(id).name=Convert.ToString(d["name"]);else RemovePlayer(id);}
+ if(ev=="member"){announce=true;syncAfter=DateTime.MinValue;if((bool)d["present"])FindPlayer(id).name=Convert.ToString(d["name"]);else RemovePlayer(id);}
  if(ev=="link"&&players.ContainsKey(id)&&d["ping_ms"]!=null){var p=players[id];if(d.ContainsKey("connecting")&&Convert.ToBoolean(d["connecting"])){p.ping=-1;p.via="Подключение";}else{p.ping=Convert.ToInt32(d["ping_ms"]);p.seen=DateTime.UtcNow;if(d.ContainsKey("relayed")&&d["relayed"]!=null)p.via=Convert.ToBoolean(d["relayed"])?"Relay "+(d.ContainsKey("relay")?Convert.ToString(d["relay"]):""):"Прямой P2P";}}
+ if(ev=="link"&&players.ContainsKey(id)&&d.ContainsKey("ping_ms")&&d["ping_ms"]!=null)Track(players[id],d);
  if(ev=="peer_connected"&&id!="")FindPlayer(id);
  if(ev=="peer_disconnected"&&players.ContainsKey(id))players[id].ping=-1;
  UpdateRows();}
@@ -133,9 +134,9 @@ partial class Orbit:Form {
 
  public sealed class Room{
  public string Id,Name,Password,Target,Owner;
- public bool Guest,Public;
+ public bool Guest,Public,AllowFriends;public string HostId,HostName;
  public int Route,Limit=8;
- public long Used;
+ public long Used;public bool Unvisited;
  public override string ToString(){return Name+(Guest?"":"    ·    "+Limit+" мест");}
  }
  string roomRoot=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"OrbitLAN","rooms-v1");
@@ -187,28 +188,28 @@ partial class Orbit:Form {
  int y=e.Bounds.Y;var room=picker.Items[e.Index] as Room;bool chosen=(e.State&DrawItemState.Selected)!=0;
  using(var b=new SolidBrush(chosen?Color.FromArgb(42,61,97):panel))e.Graphics.FillRectangle(b,e.Bounds);
  var flags=TextFormatFlags.NoPrefix|TextFormatFlags.EndEllipsis|TextFormatFlags.SingleLine|TextFormatFlags.VerticalCenter;
- using(var font=new Font("Segoe UI Semibold",11))TextRenderer.DrawText(e.Graphics,room==null?(guest?"＋  По новой ссылке":"＋  Новая комната"):room.Name,font,new Rectangle(10,y+5,e.Bounds.Width-19,25),room==null?Color.FromArgb(145,191,255):Color.White,flags);
+ using(var font=new Font("Segoe UI Semibold",11*zoom))TextRenderer.DrawText(e.Graphics,room==null?(guest?"＋  По новой ссылке":"＋  Новая комната"):room.Name,font,R(10,y,5,(int)(e.Bounds.Width/zoom)-19,25),room==null?Color.FromArgb(145,191,255):Color.White,flags);
  string line=room==null?(guest?"Вставьте приглашение":"Сохранить и открыть"):room.Guest?"Приглашение друга":(room.Public?"Публичная":"Для друзей")+"   ·   до "+room.Limit;
- TextRenderer.DrawText(e.Graphics,line,Font,new Rectangle(11,y+30,e.Bounds.Width-22,20),muted,flags);
+ TextRenderer.DrawText(e.Graphics,line,Font,R(11,y,30,(int)(e.Bounds.Width/zoom)-22,20),muted,flags);
  }
  void SetupRooms(){
- L(40,102,210,"Комнаты",16,36).ForeColor=Color.White;
- host=B(38,151,94,"Мои",()=>{if(guest)Mode(false);},36);join=B(139,151,114,"Друзья",()=>{if(!guest)Mode(true);},36);
- picker=Put(new ListBox{BorderStyle=BorderStyle.None,DrawMode=DrawMode.OwnerDrawFixed,ItemHeight=58,IntegralHeight=false},36,202,220,292,"");
+ savedHeading=L(40,226,210,"Сохранённые",13,34);savedHeading.ForeColor=Color.White;
+ host=B(38,265,94,"Мои",()=>{if(guest)Mode(false);},36);join=B(139,265,114,"Друзья",()=>{if(!guest)Mode(true);},36);
+ picker=Put(new ListBox{BorderStyle=BorderStyle.None,DrawMode=DrawMode.OwnerDrawFixed,ItemHeight=58,IntegralHeight=false},36,313,220,232,"");
  picker.BackColor=panel;picker.DrawItem+=DrawRoom;
- sideHelp=L(42,516,205,"",10,72);
+ sideHelp=L(42,552,211,"",9,44);
  picker.SelectedIndexChanged+=delegate{if(!populating)SelectRoom(picker.SelectedItem as Room);};
  roomTitle=L(306,101,428,"",16,38);roomTitle.ForeColor=Color.White;roomTitle.AutoEllipsis=true;
  editRoom=B(306,154,428,"Настроить",EditRoom,38);
  }
  void WindowPaint(object sender,PaintEventArgs e){
- var g=e.Graphics;g.SmoothingMode=SmoothingMode.AntiAlias;
+ var g=e.Graphics;g.ScaleTransform(zoom,zoom);g.SmoothingMode=SmoothingMode.AntiAlias;
  using(var b=new SolidBrush(panel)){g.FillRectangle(b,0,0,1196,65);g.FillRectangle(b,0,621,1196,Height);}
  Surface(g,22,82,248,524);Surface(g,284,82,476,524);
  using(var b=new SolidBrush(blue))g.FillEllipse(b,30,17,31,31);
  var save=g.Save();g.TranslateTransform(45,33);g.RotateTransform(-26);
  using(var pen=new Pen(Color.FromArgb(163,221,255),2))g.DrawEllipse(pen,-23,-6,46,12);g.Restore(save);
- using(var pen=new Pen(field))g.DrawLine(pen,305,316,734,316);
+ if(!active)using(var pen=new Pen(field))g.DrawLine(pen,305,316,734,316);
  }
  void Populate(Room selected){
  populating=true;picker.Items.Clear();picker.Items.Add(guest?"＋  Войти по новой ссылке":"＋  Новая комната");
@@ -216,21 +217,21 @@ partial class Orbit:Form {
  picker.SelectedIndex=selected!=null&&picker.Items.Contains(selected)?picker.Items.IndexOf(selected):0;
  populating=false;
  }
- void ShowInvitation(){
+ void ShowInvitation(){if(active){inviteInfo.Visible=code.Visible=false;return;}
  bool canEdit=guest&&!code.ReadOnly;
  code.Visible=canEdit;inviteInfo.Visible=!canEdit;
  inviteInfo.Text=code.Text.Length>0?"Ссылка сохранена для этой комнаты":guest?"Подключение по приглашению":"Ссылка появится после открытия комнаты";
  }
  void SelectRoom(Room r){
- current=r;wider.Checked=r!=null&&r.Public;route.SelectedIndex=r==null?0:r.Route;
+ Recent();current=r;wider.Checked=r!=null&&r.Public;route.SelectedIndex=r==null?0:r.Route;
  code.Text=r==null?"":Invite(r);code.ReadOnly=!guest||r!=null;
- paste.Visible=guest&&r==null;copy.Visible=r!=null&&code.Text.Length>0;code.Width=428;code.UseSystemPasswordChar=true;roomTitle.Text=r!=null?r.Name:guest?"Войти по ссылке":"Новая комната";sideHelp.Visible=!guest;sideHelp.Text=picker.Items.Count>1?"Выберите комнату в списке. Одновременно активна одна сеть.":guest?"После входа приглашение сохранится здесь.":"Сохранённые комнаты появятся здесь.";
+ paste.Visible=guest&&r==null;copy.Visible=r!=null&&code.Text.Length>0;code.Width=U(428);code.UseSystemPasswordChar=true;roomTitle.Text=r!=null?r.Name:guest?"Войти по ссылке":"Новая комната";sideHelp.Visible=true;sideHelp.Text=picker.Items.Count>1?"Двойной щелчок для входа в сохранённую комнату":guest?"После входа приглашение сохранится здесь.":"Сохранённые комнаты появятся здесь.";
  ShowInvitation();editRoom.Text=r==null?(guest?"Сохранить приглашение":"Название и лимит игроков"):"Настройки комнаты";
  start.Text=guest?"Подключиться к сети":r==null?"Создать и открыть комнату":"Открыть комнату";
  hint.Text=r==null?"Откройте ссылку от друга или вставьте её ниже.":"Сохранённое приглашение";
  }
  Room MakeRoom(string name){
- var r=new Room{Id=Guid.NewGuid().ToString("N"),Owner=Account(),Guest=guest,Name=name,Route=route.SelectedIndex,Public=!guest&&wider.Checked,Used=DateTime.UtcNow.Ticks};
+ var r=new Room{Id=Guid.NewGuid().ToString("N"),Owner=Account(),Guest=guest,Name=name,Route=route.SelectedIndex,Public=!guest&&wider.Checked,Unvisited=true,Used=DateTime.UtcNow.Ticks};
  if(guest){r.Target=ParseLink();if(r.Target==null)throw new Exception("Сначала вставьте приглашение.");r.Password=secret;}
  else r.Password=RandomSecret();
  return r;
@@ -276,7 +277,7 @@ partial class Orbit:Form {
  }
  if(current==null)return;
  if(!guest)current.Target=key;
- current.Route=route.SelectedIndex;current.Public=!guest&&wider.Checked;current.Used=DateTime.UtcNow.Ticks;
+ current.Route=route.SelectedIndex;current.Public=!guest&&wider.Checked;current.Unvisited=false;current.Used=DateTime.UtcNow.Ticks;
  roomTitle.Text=current.Name;SaveRoom(current);MarkRoom(current);rooms.Remove(current);rooms.Insert(0,current);Populate(current);
  }catch(Exception e){Note("Не удалось сохранить комнату: "+e.Message);}
  }
@@ -285,7 +286,7 @@ partial class Orbit:Form {
  public ulong Id;public string Name;public int State;
  public string Status{get{return new[]{"Не в сети","В сети","Занят","Отошёл","Нет на месте","Хочет обменяться","Хочет играть","Невидимый"}[Math.Max(0,Math.Min(7,State))];}}
  }
- static class SteamFriends {
+ static partial class SteamFriends {
  const string lib="steam_api64.dll";
  const System.Runtime.InteropServices.CallingConvention cc=System.Runtime.InteropServices.CallingConvention.Cdecl;
  [System.Runtime.InteropServices.DllImport("kernel32.dll",CharSet=System.Runtime.InteropServices.CharSet.Unicode)]static extern IntPtr LoadLibraryW(string file);
@@ -375,7 +376,7 @@ partial class Orbit:Form {
  inbox.BackColor=pending.Count>0?blue:field;
  inbox.Text=pending.Count>0?"Входящие приглашения  ·  "+pending.Count:listening!=""?"●  Приём приглашений включён":preparing?"Подготовка Steam…":"Приём приглашений недоступен";
  }
- void EndListen(){
+ void EndListen(){Presence("");shownCount="";
  SteamFriends.Close();listening="";pending.Clear();InboxStatus();
  }
  void EnsureListen(){
@@ -451,7 +452,7 @@ partial class Orbit:Form {
  }
  void FriendsDialog(bool demo){
  var session=proc;string link=code.Text;
- if(!demo&&(session==null||guest||!live||self==""||key==""||link!="orbitlan://lan/"+key+"/"+secret))return;
+ if(!demo&&(session==null||!CanInvite()))return;
  try{
  if(!demo){EnsureListen();if(listening==""||listening!=self)throw new Exception("Проверьте аккаунт Steam.");}
  using(var f=new Form{Text="Orbit LAN  •  Друзья Steam",ClientSize=new Size(500,528),BackColor=bg,ForeColor=Color.White,Font=new Font("Segoe UI",11),StartPosition=FormStartPosition.CenterParent,FormBorderStyle=FormBorderStyle.FixedDialog,MaximizeBox=false,MinimizeBox=false}){
@@ -482,9 +483,9 @@ partial class Orbit:Form {
  list.SelectedIndexChanged+=delegate{var who=list.SelectedItem as Friend;send.Enabled=who!=null&&!players.ContainsKey(who.Id.ToString());if(who!=null)counts.Text="Steam ID   "+who.Id;};
  search.TextChanged+=delegate{filter();};filter();
  send.Click+=delegate{
- var who=list.SelectedItem as Friend;if(demo||who==null||guest||!live||session!=proc||players.ContainsKey(who.Id.ToString()))return;
+ var who=list.SelectedItem as Friend;if(demo||who==null||!CanInvite()||session!=proc||players.ContainsKey(who.Id.ToString()))return;
  if(MessageBox.Show(f,"Отправить игровое приглашение с данными входа через Steam?\n\n"+who.Name+"\nSteam ID: "+who.Id,"Приглашение",MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
- if(!live||session!=proc||link!=code.Text||players.ContainsKey(who.Id.ToString()))return;
+ if(!CanInvite()||session!=proc||link!=code.Text||players.ContainsKey(who.Id.ToString()))return;
  try{
  if(!SteamFriends.Get().Exists(x=>x.Id==who.Id)){filter();return;}
  if(!SteamFriends.Send(who.Id,link)){MessageBox.Show(f,"Steam не принял приглашение. Проверьте подключение.");return;}
@@ -502,18 +503,18 @@ partial class Orbit:Form {
  Button settings;
  bool previewSettings;
  void AppSettings(){
- using(var f=new Form{Text="Orbit LAN  •  Настройки",ClientSize=new Size(525,390),StartPosition=FormStartPosition.CenterParent,FormBorderStyle=FormBorderStyle.FixedDialog,MaximizeBox=false,MinimizeBox=false,BackColor=bg,ForeColor=Color.White,Font=new Font("Segoe UI",11)}){
+ using(var f=new Form{Text="Orbit LAN  •  Настройки",ClientSize=new Size(525,490),StartPosition=FormStartPosition.CenterParent,FormBorderStyle=FormBorderStyle.FixedDialog,MaximizeBox=false,MinimizeBox=false,BackColor=bg,ForeColor=Color.White,Font=new Font("Segoe UI",11)}){
  Dark(f);
  var heading=new Label{Text="Запуск и трей",Left=22,Top=15,Width=480,Height=36,Font=new Font("Segoe UI Semibold",16)};
  var resume=new CheckBox{Left=22,Top=60,Width=490,Height=32,Checked=ResumeEnabled(),Text="При запуске открывать последнюю комнату или входить в неё"};
  var login=new CheckBox{Left=22,Top=95,Width=490,Height=32,Checked=LoginEnabled(),Text="Запускать вместе с Windows сразу в трей"};
  var toTray=new CheckBox{Left=22,Top=130,Width=490,Height=32,Checked=closeToTray,Text="При закрытии окна сворачивать в трей"};
- var adapter=AdapterBox(f);
- var cancel=DialogButton("Отмена",213,326,110,42,field);cancel.DialogResult=DialogResult.Cancel;
- var save=DialogButton("Применить",333,326,170,42,blue);
+ var adapter=AdapterBox(f);var look=Look(f);
+ var cancel=DialogButton("Отмена",213,426,110,42,field);cancel.DialogResult=DialogResult.Cancel;
+ var save=DialogButton("Применить",333,426,170,42,blue);
  f.Controls.AddRange(new Control[]{heading,resume,login,toTray,cancel,save});f.CancelButton=cancel;
  save.Click+=delegate{
- try{SaveOptions(resume.Checked,login.Checked,toTray.Checked);SaveNic(adapter);f.Close();}
+ try{SaveOptions(resume.Checked,login.Checked,toTray.Checked);SaveNic(adapter);look();f.Close();}
  catch(Exception ex){MessageBox.Show(f,ex.Message);}
  };
  if(previewSettings)Snapshot(f,"settings.png");f.ShowDialog(this);}
@@ -555,8 +556,8 @@ partial class Orbit:Form {
  a.closeToTray=true;a.Close();ok&=!a.Visible&&a.tray.Visible&&!p.HasExited&&a.live;a.tray.ContextMenuStrip.Items[2].PerformClick();
  return ok&&a.tray==null&&a.proc==null&&a.closing;
  }
- public Orbit(){SetSpacewar(null);joinSteam=Run;Dark(this);
- Text="Orbit LAN   /   3.14.1";BackColor=bg;ClientSize=new Size(1196,678);FormBorderStyle=FormBorderStyle.FixedSingle;MaximizeBox=false;StartPosition=FormStartPosition.CenterScreen;
+ public Orbit(){ReadLook();SetSpacewar(null);joinSteam=Run;Dark(this);
+ Text="Orbit LAN   /   4.0.0";BackColor=bg;ClientSize=new Size(1196,678);FormBorderStyle=FormBorderStyle.FixedSingle;MaximizeBox=false;StartPosition=FormStartPosition.CenterScreen;
  DoubleBuffered=true;Paint+=WindowPaint; L(82,12,130,"Orbit LAN",17,39).ForeColor=Color.White; settings=B(211,12,130,"Настройки",AppSettings,38);updates=B(351,12,142,"Обновления",UpdateClicked,38);steamState=L(827,21,202,"");steam=B(1028,12,145,"Открыть Steam",delegate{try{Process.Start("steam://open/main");}catch{Note("Запустите клиент Steam вручную.");}},38);
  SteamStatus();var timer=new Timer{Interval=4000};timer.Tick+=delegate{SteamStatus();};timer.Start();
 
@@ -565,12 +566,12 @@ partial class Orbit:Form {
  hint=L(306,209,424,"",10,35);
  route=Put(new ComboBox{DropDownStyle=ComboBoxStyle.DropDownList,FlatStyle=FlatStyle.Flat},306,263,428,36,"",11);
  route.Visible=false;route.Items.AddRange(new[]{"Маршрут: автоматически","Приоритет прямого P2P между игроками","Только ретрансляторы Steam"});route.SelectedIndex=0;
- var choices=new ContextMenuStrip{ShowImageMargin=false,Font=new Font("Segoe UI",11)};
- foreach(string value in route.Items){var item=choices.Items.Add(value);item.Click+=delegate{route.SelectedItem=value;};}
+ var choices=new ContextMenuStrip{ShowImageMargin=false,Font=new Font("Segoe UI",11),BackColor=field,ForeColor=Color.White,RenderMode=ToolStripRenderMode.System};
+ foreach(string value in route.Items){var item=choices.Items.Add(value);item.BackColor=field;item.ForeColor=Color.White;item.Click+=delegate{route.SelectedItem=value;};}
  routeMenu=B(306,258,428,"  "+route.Text+"    ▾",delegate{choices.Show(routeMenu,0,routeMenu.Height);},39);
  routeMenu.TextAlign=ContentAlignment.MiddleLeft;
  route.SelectedIndexChanged+=delegate{routeMenu.Text="  "+route.Text+"    ▾";if(route.SelectedIndex==1)Note("Прямое соединение может раскрыть ваш IP участникам сети.");};
- wider=Put(new CheckBox(),306,202,428,39,"Публичная комната с паролем в ссылке",10);wider.BackColor=panel;
+ wider=Put(new CheckBox(),306,202,428,39,"Показывать комнату в поиске Steam",10);wider.BackColor=panel;
  L(306,336,412,"Приглашение",12,29).ForeColor=Color.White;
  code=Box(306,372,428);code.BorderStyle=BorderStyle.None;code.Font=new Font("Segoe UI",10);code.UseSystemPasswordChar=true;inviteInfo=L(306,371,428,"",10,35);inviteInfo.ForeColor=Color.LightSteelBlue;code.TextChanged+=delegate{ShowInvitation();};
  paste=B(306,410,428,"Вставить ссылку",delegate{try{code.Text=Clipboard.GetText().Trim();}catch{Note("Буфер обмена занят");}},36);
@@ -581,12 +582,12 @@ partial class Orbit:Form {
  summary=L(466,640,556,"",10);summary.AutoEllipsis=true;
  log=Put(new TextBox{Multiline=true,ReadOnly=true,ScrollBars=ScrollBars.Vertical,BorderStyle=BorderStyle.None},24,679,1148,99,"",10);log.ForeColor=Color.LightSteelBlue;log.BackColor=panel;log.Visible=false;
  journal=B(1034,632,140,"Журнал  ˅",delegate{
- if(log.Visible){log.Visible=false;ClientSize=new Size(1196,678);journal.Text="Журнал  ˅";}
- else{int h=Math.Min(Screen.FromControl(this).WorkingArea.Height-45,797);
+ if(log.Visible){log.Visible=false;ClientSize=Canvas(678);journal.Text="Журнал  ˅";}
+ else{int h=Math.Min((int)((Screen.FromControl(this).WorkingArea.Height-45)/zoom),797);
  if(h<735){var detail=new Form{Text="Журнал Orbit LAN",ClientSize=new Size(740,400),StartPosition=FormStartPosition.CenterParent};detail.Controls.Add(new TextBox{Text=log.Text,ReadOnly=true,Multiline=true,Dock=DockStyle.Fill,BackColor=panel,ForeColor=muted,ScrollBars=ScrollBars.Vertical});detail.Show(this);return;}
- ClientSize=new Size(1196,h);Top=Math.Min(Top,Screen.FromControl(this).WorkingArea.Bottom-Height);log.Height=h-691;log.Visible=true;log.SelectionStart=log.TextLength;log.ScrollToCaret();journal.Text="Свернуть  ˄";}Invalidate();},36);
- inbox=B(505,12,298,"Приём приглашений Steam",OpenInbox,38);SetupRoster();Mode(false);Note("Minecraft Java • откройте мир для сети, Orbit объявит его автоматически.");
- timer.Interval=2000;timer.Tick+=delegate{CheckLan();NetworkTick();RefreshPlayers();LocalWorlds();WorldTick();};
+ ClientSize=Canvas(h);Top=Math.Min(Top,Screen.FromControl(this).WorkingArea.Bottom-Height);log.Height=U(h-691);log.Visible=true;log.SelectionStart=log.TextLength;log.ScrollToCaret();journal.Text="Свернуть  ˄";}Invalidate();},36);
+ inbox=B(505,12,298,"Приём приглашений Steam",OpenInbox,38);SetupRoster();Dashboard();Mode(false);ApplyZoom();Note("Minecraft Java • откройте мир для сети, Orbit объявит его автоматически.");
+ timer.Interval=2000;timer.Tick+=delegate{CheckLan();NetworkTick();RefreshPlayers();LocalWorlds();WorldTick();Pulse();};
  FormClosing+=delegate(object sender,FormClosingEventArgs e){if(tray!=null&&closeToTray&&!exitRequested&&e.CloseReason==CloseReason.UserClosing){e.Cancel=true;HideToTray();return;}closing=true;releaseTimer.Stop();releaseTimer.Dispose();pump.Stop();timer.Stop();EndListen();Stop();};
  }
  string secret="",key="",address="";
@@ -594,7 +595,7 @@ partial class Orbit:Form {
  void Mode(bool g){guest=g;wider.Visible=!g;wider.Checked=false;hint.Visible=g;host.BackColor=g?field:blue;join.BackColor=g?blue:field;
  code.Clear();Lock(false);LoadRooms();Populate(null);SelectRoom(null);
  hint.Text=g?"Откройте ссылку от друга или вставьте её ниже.":"Создайте общую сеть для игр с друзьями через Steam.";}
- void Lock(bool on){routeMenu.Enabled=picker.Enabled=editRoom.Enabled=!on;route.Enabled=wider.Enabled=!on;host.Enabled=join.Enabled=!on;code.ReadOnly=on||!guest;start.Text=on?"Завершить сеанс":guest?"Подключиться к сети":"Создать сеть и получить ссылку";paste.Visible=guest&&!on;copy.Visible=false;code.Width=428;code.UseSystemPasswordChar=true;ShowInvitation();start.BackColor=on?Color.FromArgb(166,65,84):blue;if(!on){ResetWorlds();advertised="";nextScan=DateTime.MinValue;foreach(var pl in players.Values)if(pl.avatar!=null)pl.avatar.Dispose();players.Clear();rows.Items.Clear();self="";live=false;UpdateRows();address=key=secret="";}}
+ void Lock(bool on){routeMenu.Enabled=picker.Enabled=editRoom.Enabled=!on;route.Enabled=wider.Enabled=!on;host.Enabled=join.Enabled=!on;code.ReadOnly=on||!guest;start.Text=on?"Завершить сеанс":guest?"Подключиться к сети":"Создать сеть и получить ссылку";paste.Visible=guest&&!on;copy.Visible=false;code.Width=U(428);code.UseSystemPasswordChar=true;ShowInvitation();start.BackColor=on?Color.FromArgb(166,65,84):blue;if(!on){ResetWorlds();advertised="";nextScan=DateTime.MinValue;foreach(var pl in players.Values)if(pl.avatar!=null)pl.avatar.Dispose();players.Clear();rows.Items.Clear();self="";live=false;UpdateRows();address=key=secret="";}SessionView(on);}
  class WorldBridge {
  public string ip;public int port;public System.Net.Sockets.TcpListener listener;
  HashSet<System.Net.Sockets.TcpClient> clients=new HashSet<System.Net.Sockets.TcpClient>();
@@ -775,21 +776,21 @@ partial class Orbit:Form {
  if(self!=""&&players.ContainsKey(self))players[self].ip=ip==""?null:ip;if(ip!=address){address=ip;if(ip!="")Note("Откройте в игре сетевой режим LAN.");}
  status.Text=ip==""?"●   Комната открыта  ·  Ожидание адаптера LAN":"●   Адаптер LAN активен    /    Ваш IP   "+ip;
  }
- void Publish(){if(!guest&&live&&key.Length>0){code.Width=428;code.Text="orbitlan://lan/"+key+"/"+secret;copy.Visible=true;UpdateKick();Remember();}}
+ void Publish(){if(!guest&&live&&key.Length>0){code.Width=U(428);code.Text="orbitlan://lan/"+key+"/"+secret;copy.Visible=true;UpdateKick();Remember();}}
  string ParseLink(){
  var m=Regex.Match(code.Text.Trim(),@"\Aorbitlan://lan/([A-Za-z0-9]{3,24})/([a-fA-F0-9]{32})/?\z",RegexOptions.IgnoreCase|RegexOptions.CultureInvariant);
  if(!m.Success)return null;secret=m.Groups[2].Value.ToLowerInvariant();return m.Groups[1].Value;
  }
  string Args(){
  string common="--json --config orbit-lan.toml --addons virtual-lan --allow-elevation ";
- if(guest){var target=ParseLink();if(target==null)throw new Exception("Вставьте полную ссылку Orbit LAN 3.");return common+"connect "+target+" --password "+secret;}
+ if(guest){var target=ParseLink();if(target==null)throw new Exception("Вставьте полную ссылку Orbit LAN.");return common+"connect "+target+" --password "+secret;}
  var bytes=new byte[16];using(var r=RandomNumberGenerator.Create())r.GetBytes(bytes);
  secret=current==null?BitConverter.ToString(bytes).Replace("-","").ToLowerInvariant():current.Password;
  return common+"expose tcp/127.0.0.1:0 --max-peers "+(current==null?8:current.Limit)+" --visibility "+(wider.Checked?"public":"friends")+" --password "+secret;
  }
  void Configure(){
  if(!File.Exists(Path.Combine(dir,@"addons\bundled\virtual-lan\bin\windows-x86_64\porthole_lan.dll")))throw new Exception("Не найден модуль Virtual LAN.");
- File.WriteAllText(Path.Combine(dir,"orbit-lan.toml"),"standalone_app_id = "+appId+Environment.NewLine+"relay_mode = "+(char)34+new[]{"default","prefer_direct","force_relay"}[route.SelectedIndex]+(char)34+Environment.NewLine+@"[addon_settings.virtual-lan]
+ File.WriteAllText(Path.Combine(dir,"orbit-lan.toml"),"standalone_app_id = "+appId+Environment.NewLine+"relay_mode = "+(char)34+new[]{"default","prefer_direct","force_relay"}[route.SelectedIndex]+(char)34+Environment.NewLine+"relay_cluster = '"+cluster+"'\nmembers_may_invite = "+(Allow()?"true":"false")+"\n"+@"[addon_settings.virtual-lan]
 lan = 'on'
 auto_join = 'on'
 admin = 'ask'
@@ -835,16 +836,16 @@ private_network = 'off'
  void Receive(string line){
  if(String.IsNullOrWhiteSpace(line))return;
   var row=Regex.Match(line,@"^addon virtual-lan: ORBIT_ROW ([0-9]+) (10\.99\.[0-9]+\.[0-9]+|-)$");
- if(row.Success){string id=row.Groups[1].Value,ip=row.Groups[2].Value;var peer=FindPlayer(id);if(peer.ip!=ip){peer.lan=-1;peer.reported=false;peer.failed=0;peer.nextProbe=DateTime.MinValue;}peer.ip=ip=="-"?null:ip;UpdateRows();return;}
- if(line.Contains("runs a helper with administrator rights")){Note("Подтвердите запуск сетевого модуля в окне Windows.");return;}
+ if(row.Success){string id=row.Groups[1].Value,ip=row.Groups[2].Value;var peer=FindPlayer(id);if(peer.ip!=ip){peer.lan=-1;peer.stats.probes.Clear();peer.reported=false;peer.failed=0;peer.nextProbe=DateTime.MinValue;}peer.ip=ip=="-"?null:ip;UpdateRows();return;}
+ if(!line.StartsWith("{")&&line.Contains("runs a helper with administrator rights")){Note("Подтвердите запуск сетевого модуля в окне Windows.");return;}
  if(secret.Length>0)line=line.Replace(secret,"***");
- if(line.Contains("invite only")||line.Contains("code: 1044")){Note("1044. Хосту нужно обновить Orbit до 3.3, создать новую комнату и прислать новую ссылку.");return;}if(line.Contains("friends only")||line.Contains("code: 1045")){Note("Добавьте хоста в друзья Steam или попросите его создать публичную комнату с паролем.");return;}if(!line.StartsWith("{")){if(line.Contains("--sidecar")||line.Contains("--rendezvous"))return;Note(line);return;}
+ if(!line.StartsWith("{")&&(line.Contains("invite only")||line.Contains("code: 1044"))){Note("1044. Хосту нужно обновить Orbit до 3.3, создать новую комнату и прислать новую ссылку.");return;}if(!line.StartsWith("{")&&(line.Contains("friends only")||line.Contains("code: 1045"))){Note("Добавьте хоста в друзья Steam или попросите его создать публичную комнату с паролем.");return;}if(!line.StartsWith("{")){if(line.Contains("--sidecar")||line.Contains("--rendezvous"))return;Note(line);return;}
  try{var d=new JavaScriptSerializer().Deserialize<Dictionary<string,object>>(line);string ev=d["event"].ToString();
  if(ev=="members"||ev=="member"||ev=="link"||ev=="steam_id"||ev=="peer_connected"||ev=="peer_disconnected")RosterEvent(d,ev);switch(ev){
- case "orbit_mesh":ReceiveMesh(d);break;case "chat":ReceiveWorld(Convert.ToString(d["steam_id"]),Convert.ToString(d["text"]));break;case "static_code":if(!guest){key=d["code"].ToString();Publish();}break;
- case "lobby_ready":live=true;UpdateKick();Publish();Note("Комната открыта. Скопируйте ссылку для друзей.");break;
- case "ready":case "peer_connected":syncAfter=DateTime.MinValue;if(guest){live=true;if(ev=="ready"){Remember();ShowInvitation();}}Note("Соединение с игроком установлено.");break;
- case "peer_disconnected":CloseWorld(Convert.ToString(d["steam_id"]));if(guest)ResetWorlds();Note("Игрок отключился.");if(guest){live=false;UpdateKick();status.Text="Связь прервана";}break;
+ case "orbit_mesh":ReceiveMesh(d);SaveHost();break;case "chat":Chat(Convert.ToString(d["steam_id"]),Convert.ToString(d["text"]));break;case "static_code":if(!guest){key=d["code"].ToString();Publish();}break;
+ case "lobby_ready":live=true;HostStart();UpdateKick();Publish();Note("Комната открыта. Скопируйте ссылку для друзей.");break;
+ case "ready":case "peer_connected":announce=true;syncAfter=DateTime.MinValue;if(guest){live=true;if(ev=="ready"){if(d.ContainsKey("steam_id"))meshHost=Convert.ToString(d["steam_id"]);Remember();SaveHost();ShowInvitation();}}Note("Соединение с игроком установлено.");break;
+ case "peer_disconnected":CloseWorld(Convert.ToString(d["steam_id"]));if(guest)ResetWorlds();Note("Игрок отключился.");if(guest){live=false;memberAccess=false;UpdateKick();status.Text="Связь прервана";}break;
  case "info":case "error":Note(d["message"].ToString());break;
  case "version_mismatch":Note("Версии Porthole различаются.");break;
  }}catch{Note("Не удалось прочитать событие Porthole.");}
@@ -854,6 +855,14 @@ private_network = 'off'
  if(args.Length!=1||!args[0].StartsWith("--")||!args[0].EndsWith("-test")){Launch(args);return;}
  using(var a=new Orbit())RunMain(a,args);}
  static void RunMain(Orbit a,string[] args){
+ if(args.Length==1&&args[0]=="--discovery-test"){
+ a.Shown+=async delegate{
+  try{a.EnsureListen();var list=SteamFriends.Get();if(list.Count>0)SteamFriends.Count(list[0].Id,false);
+   var entries=await a.Browse();File.WriteAllText("search-result.txt","OK "+entries.Count);}
+  catch(Exception e){File.WriteAllText("search-result.txt",e.ToString());Environment.ExitCode=1;}
+  finally{a.Close();}
+ };Application.Run(a);return;}
+ if(args.Length==1&&(args[0]=="--v4-test"||args[0]=="--compact-test")){a.Demo4();return;}
  if(args.Length==1&&args[0]=="--tray-start-test"){a.SetupTray();a.RunInTray(true);return;}
  if(args.Length==1&&args[0]=="--avatar-test"){try{using(var pic=FetchAvatar("76561197960435530"))Environment.ExitCode=pic==null?1:0;}catch{Environment.ExitCode=2;}return;}
  if(args.Length==1&&args[0]=="--tray-test"){Environment.ExitCode=TrayTest(a)?0:1;return;}
@@ -905,6 +914,6 @@ private_network = 'off'
  a.Mode(false);a.wider.Checked=true;ok&=a.Args().Contains("--visibility public --password "+a.secret);ok&=a.secret!=pw;a.Receive("invite only (code: 1044)");ok&=a.log.Text.Contains("1044.");a.Close();Environment.ExitCode=ok?0:1;return;}
  try{a.Register();}catch{a.Note("Не удалось зарегистрировать ссылки. Вставьте приглашение вручную.");}
  if(args.Length==1&&args[0]=="--tray"){a.SetupTray();a.RunInTray(false);return;}
- if(args.Length>0){a.Mode(true);if(args.Length==1&&args[0].Length<160)a.code.Text=args[0];if(a.ParseLink()==null){a.code.Clear();a.Note("Нужна новая ссылка Orbit LAN 3.");}else{var found=a.rooms.Find(x=>x.Guest&&Invite(x)==a.code.Text.Trim());if(found!=null){a.Populate(found);a.SelectRoom(found);}a.Note("Приглашение получено. Подтвердите подключение.");}}
+ if(args.Length>0){a.Mode(true);if(args.Length==1&&args[0].Length<160)a.code.Text=args[0];if(a.ParseLink()==null){a.code.Clear();a.Note("Нужна новая ссылка Orbit LAN.");}else{var found=a.rooms.Find(x=>x.Guest&&Invite(x)==a.code.Text.Trim());if(found!=null){a.Populate(found);a.SelectRoom(found);}a.Note("Приглашение получено. Подтвердите подключение.");}}
  a.SetupTray();a.Shown+=delegate{a.Startup(args.Length==0);};Application.Run(a);}
 }

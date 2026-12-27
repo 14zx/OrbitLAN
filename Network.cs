@@ -89,6 +89,7 @@ partial class Orbit {
    int ms=await Measure(ip);
    Player active;
    if(closing||session!=proc||p.ip!=ip||!players.TryGetValue(p.id,out active)||active!=p)return;
+   p.stats.probes.Enqueue(new Sample(ms));p.stats.Trim();
    if(ms>=0){
     p.lan=ms;p.measured=DateTime.UtcNow;p.failed=0;
     if(!p.reported){Note("Пинг LAN · "+ip+" · "+ms+" мс");p.reported=true;}
