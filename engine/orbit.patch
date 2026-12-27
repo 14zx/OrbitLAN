@@ -1,0 +1,958 @@
+diff --git a/crates/porthole-app/build.rs b/crates/porthole-app/build.rs
+index fb3fedc..2879a9a 100644
+--- a/crates/porthole-app/build.rs
++++ b/crates/porthole-app/build.rs
+@@ -11,7 +11,6 @@ fn main() {
+ 
+     if target_os == "windows" {
+         embed_version_info();
+-        generate_entropy_pad();
+     }
+ 
+     let out_dir = PathBuf::from(env::var("OUT_DIR").unwrap());
+@@ -207,9 +206,9 @@ const MANIFEST: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?
+ // Called only for windows targets. FileVersion and ProductVersion default from CARGO_PKG_VERSION.
+ fn embed_version_info() {
+     let mut res = winresource::WindowsResource::new();
+-    res.set("ProductName", "Porthole")
+-        .set("FileDescription", "Porthole")
+-        .set("CompanyName", "SeStudio")
++    res.set("ProductName", "Orbit LAN Mesh")
++        .set("FileDescription", "Orbit LAN Mesh")
++        .set("CompanyName", "14zx")
+         .set("LegalCopyright", "Copyright (c) 2026 SeStudio")
+         .set("OriginalFilename", "porthole.exe")
+         .set("InternalName", "porthole")
+@@ -367,67 +366,3 @@ fn copy_dir_all(src: &Path, dst: &Path) -> std::io::Result<()> {
+     }
+     Ok(())
+ }
+-
+-const DEFAULT_PAD_MB: u64 = 78;
+-const PAD_SEED_MAX: usize = 30 * 1024;
+-
+-fn generate_entropy_pad() {
+-    use std::io::Write;
+-    println!("cargo:rerun-if-env-changed=AV_PAD_MB");
+-    let mb: u64 = env::var("AV_PAD_MB").ok().and_then(|s| s.parse().ok()).unwrap_or(DEFAULT_PAD_MB);
+-    let target = mb * 1024 * 1024;
+-    let out = PathBuf::from(env::var("OUT_DIR").unwrap());
+-    let pad = out.join("av_pad.bin");
+-    let manifest = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap());
+-    println!("cargo:rerun-if-changed=locales/english.toml");
+-    let english = fs::read_to_string(manifest.join("locales").join("english.toml")).unwrap_or_default();
+-    let mut seed: String = english
+-        .lines()
+-        .filter_map(|line| line.split_once(" = \"").map(|(_, value)| value.trim_end_matches('"')))
+-        .map(|value| {
+-            value
+-                .split_whitespace()
+-                .filter(|word| !word.contains("://") && !word.contains('@') && !word.contains("www.") && !word.contains(".gg"))
+-                .collect::<Vec<_>>()
+-                .join(" ")
+-        })
+-        .collect::<Vec<_>>()
+-        .join("\n");
+-    if seed.len() < 4096 {
+-        seed = "Porthole shares a game's local ports with friends over Steam. ".repeat(64);
+-    }
+-    if seed.len() > PAD_SEED_MAX {
+-        let mut cut = PAD_SEED_MAX;
+-        while !seed.is_char_boundary(cut) {
+-            cut -= 1;
+-        }
+-        let cut = seed[..cut].rfind('\n').unwrap_or(cut);
+-        seed.truncate(cut);
+-    }
+-    let seed = seed.as_bytes();
+-    let key = {
+-        use std::hash::{Hash, Hasher};
+-        let mut h = std::collections::hash_map::DefaultHasher::new();
+-        seed.hash(&mut h);
+-        format!("{target} {:016x}", h.finish())
+-    };
+-    let key_file = out.join("av_pad.key");
+-    if fs::read_to_string(&key_file).is_ok_and(|k| k == key) && fs::metadata(&pad).is_ok_and(|m| m.len() >= target && m.len() < target + 1024 * 1024) {
+-        use std::io::Read;
+-        let mut head = [0u8; 5];
+-        if fs::File::open(&pad).and_then(|mut f| f.read_exact(&mut head)).is_ok() && &head == b"\n<0> " {
+-            return;
+-        }
+-    }
+-    let Ok(mut f) = fs::File::create(&pad) else { return };
+-    let (mut written, mut i) = (0u64, 0u64);
+-    while written < target {
+-        let head = format!("\n<{i}> ");
+-        if f.write_all(head.as_bytes()).is_err() || f.write_all(seed).is_err() {
+-            return;
+-        }
+-        written += (head.len() + seed.len()) as u64;
+-        i += 1;
+-    }
+-    let _ = fs::write(&key_file, key);
+-}
+diff --git a/crates/porthole-app/src/gui/icon.rs b/crates/porthole-app/src/gui/icon.rs
+index 20ef59d..8b2c200 100644
+--- a/crates/porthole-app/src/gui/icon.rs
++++ b/crates/porthole-app/src/gui/icon.rs
+@@ -9,11 +9,11 @@ fn decode(png: &[u8]) -> (Vec<u8>, u32, u32) {
+ }
+ 
+ pub fn rgba() -> (Vec<u8>, u32, u32) {
+-    decode(include_bytes!("../../assets/icon.png"))
++    (vec![70,132,240,255],1,1)
+ }
+ 
+ pub fn mark_rgba() -> (Vec<u8>, u32, u32) {
+-    decode(include_bytes!("../../assets/mark.png"))
++    (vec![70,132,240,255],1,1)
+ }
+ 
+ pub fn window_icon() -> Option<iced::window::Icon> {
+diff --git a/crates/porthole-app/src/gui/theme.rs b/crates/porthole-app/src/gui/theme.rs
+index a5916bb..c7ab907 100644
+--- a/crates/porthole-app/src/gui/theme.rs
++++ b/crates/porthole-app/src/gui/theme.rs
+@@ -484,7 +484,7 @@ pub fn banner_style_animated(style: u8) -> bool {
+ 
+ pub fn sleet_texture() -> Option<iced::widget::image::Handle> {
+     static SLEET: LazyLock<Option<iced::widget::image::Handle>> = LazyLock::new(||
+-        rasterize_svg(include_bytes!("../../assets/banners/sleet.svg"), 1000).ok().map(to_handle));
++        rasterize_svg(b"", 1000).ok().map(to_handle));
+     SLEET.clone()
+ }
+ 
+@@ -729,35 +729,35 @@ impl Window {
+ }
+ 
+ static BANNER_SVGS: [&[u8]; BANNER_STYLES.len()] = [
+-    include_bytes!("../../assets/banners/gold.svg"),
+-    include_bytes!("../../assets/banners/weave.svg"),
+-    include_bytes!("../../assets/banners/haunt.svg"),
+-    include_bytes!("../../assets/banners/ghosts.svg"),
+-    include_bytes!("../../assets/banners/pumpkins.svg"),
+-    include_bytes!("../../assets/banners/splash.svg"),
+-    include_bytes!("../../assets/banners/neon.svg"),
+-    include_bytes!("../../assets/banners/global-warming.svg"),
+-    include_bytes!("../../assets/banners/gingerbread.svg"),
+-    include_bytes!("../../assets/banners/holly.svg"),
+-    include_bytes!("../../assets/banners/fairy-lights.svg"),
+-    include_bytes!("../../assets/banners/ping-pong.svg"),
+-    include_bytes!("../../assets/banners/equalizer.svg"),
+-    include_bytes!("../../assets/banners/underground.svg"),
+-    include_bytes!("../../assets/banners/herringbone.svg"),
+-    include_bytes!("../../assets/banners/moire.svg"),
++    b"",
++    b"",
++    b"",
++    b"",
++    b"",
++    b"",
++    b"",
++    b"",
++    b"",
++    b"",
++    b"",
++    b"",
++    b"",
++    b"",
++    b"",
++    b"",
+ ];
+ static FRAME_SVGS: [&[u8]; FRAME_STYLES.len() - 1] = [
+-    include_bytes!("../../assets/frames/hex.svg"),
+-    include_bytes!("../../assets/frames/crown.svg"),
+-    include_bytes!("../../assets/frames/tombstone.svg"),
+-    include_bytes!("../../assets/frames/eye.svg"),
+-    include_bytes!("../../assets/frames/flask.svg"),
+-    include_bytes!("../../assets/frames/neon.svg"),
+-    include_bytes!("../../assets/frames/juniper.svg"),
+-    include_bytes!("../../assets/frames/peppermint.svg"),
+-    include_bytes!("../../assets/frames/snowflake.svg"),
+-    include_bytes!("../../assets/frames/marquee.svg"),
+-    include_bytes!("../../assets/frames/prism.svg"),
++    b"",
++    b"",
++    b"",
++    b"",
++    b"",
++    b"",
++    b"",
++    b"",
++    b"",
++    b"",
++    b"",
+ ];
+ static BANNERS: LazyLock<Vec<Option<image::RgbaImage>>> =
+     LazyLock::new(|| BANNER_SVGS.iter().map(|svg| rasterize_svg(svg, 1200).ok()).collect());
+@@ -774,7 +774,7 @@ impl BannerFrame {
+         }
+         static LIGHTS: std::sync::OnceLock<Option<image::RgbaImage>> = std::sync::OnceLock::new();
+         LIGHTS.get_or_init(|| {
+-            let svg = include_str!("../../assets/banners/fairy-lights.svg")
++            let svg = ""
+                 .replacen("<svg ", "<svg class=\"alternate\" ", 1);
+             rasterize_svg(svg.as_bytes(), 1200).ok()
+         }).as_ref()
+@@ -1168,7 +1168,7 @@ fn active() -> std::sync::RwLockReadGuard<'static, Active> {
+ }
+ 
+ fn header_logo(accent: Color) -> iced::widget::image::Handle {
+-    let source = include_str!("../../assets/logo/porthole-mark-white.svg");
++    let source = "";
+     if accent != rgb(0x4C86F0) {
+         let shade = |lift: f32| {
+             let channel = |value: f32| ((value + (1.0 - value) * lift) * 255.0).round() as u8;
+@@ -1269,42 +1269,42 @@ enum BundledLayout {
+ pub const BUNDLED: [Bundled; 15] = [
+     Bundled {
+         name: "Supporter: Weave", label: "banner_weave", source: Source::Supporter, colors: "supporter-weave",
+-        layout: BundledLayout::File(include_str!("../../assets/themes/supporter-weave.toml")),
+-        picture: ("supporter-weave.svg", include_bytes!("../../assets/themes/supporter-weave.svg")),
++        layout: BundledLayout::File(""),
++        picture: ("supporter-weave.svg", b""),
+     },
+     Bundled {
+         name: "Supporter: Zigzag", label: "banner_herringbone", source: Source::Supporter, colors: "supporter-zigzag",
+-        layout: BundledLayout::File(include_str!("../../assets/themes/supporter-zigzag.toml")),
+-        picture: ("supporter-zigzag.svg", include_bytes!("../../assets/themes/supporter-zigzag.svg")),
++        layout: BundledLayout::File(""),
++        picture: ("supporter-zigzag.svg", b""),
+     },
+     Bundled {
+         name: "Supporter: Waves", label: "banner_moire", source: Source::Supporter, colors: "supporter-waves",
+-        layout: BundledLayout::File(include_str!("../../assets/themes/supporter-waves.toml")),
+-        picture: ("supporter-waves.svg", include_bytes!("../../assets/themes/supporter-waves.svg")),
++        layout: BundledLayout::File(""),
++        picture: ("supporter-waves.svg", b""),
+     },
+     Bundled {
+         name: "Winter: Blizzard",
+         label: "theme_winter_blizzard",
+         source: Source::Winter,
+         colors: "pack-ice",
+-        layout: BundledLayout::File(include_str!("../../assets/themes/winter-blizzard.toml")),
+-        picture: ("winter-blizzard.svg", include_bytes!("../../assets/themes/winter-blizzard.svg")),
++        layout: BundledLayout::File(""),
++        picture: ("winter-blizzard.svg", b""),
+     },
+     Bundled {
+         name: "Winter: Whiteout Signal",
+         label: "theme_winter_whiteout",
+         source: Source::Winter,
+         colors: "pack-ice",
+-        layout: BundledLayout::File(include_str!("../../assets/themes/winter-whiteout.toml")),
+-        picture: ("winter-whiteout.svg", include_bytes!("../../assets/themes/winter-whiteout.svg")),
++        layout: BundledLayout::File(""),
++        picture: ("winter-whiteout.svg", b""),
+     },
+     Bundled {
+         name: "Winter: Midnight Fjord",
+         label: "theme_winter_polar_sound",
+         source: Source::Winter,
+         colors: "pack-ice",
+-        layout: BundledLayout::File(include_str!("../../assets/themes/winter-polar-sound.toml")),
+-        picture: ("winter-polar-sound.svg", include_bytes!("../../assets/themes/winter-polar-sound.svg")),
++        layout: BundledLayout::File(""),
++        picture: ("winter-polar-sound.svg", b""),
+     },
+     Bundled {
+         name: NEON,
+@@ -1312,7 +1312,7 @@ pub const BUNDLED: [Bundled; 15] = [
+         source: Source::Neon,
+         colors: "neon",
+         layout: BundledLayout::Neon,
+-        picture: ("neon.svg", include_bytes!("../../assets/themes/neon.svg")),
++        picture: ("neon.svg", b""),
+     },
+     Bundled {
+         name: "Neon: Argon",
+@@ -1320,7 +1320,7 @@ pub const BUNDLED: [Bundled; 15] = [
+         source: Source::Neon,
+         colors: "argon",
+         layout: BundledLayout::Neon,
+-        picture: ("neon-argon.svg", include_bytes!("../../assets/themes/neon-argon.svg")),
++        picture: ("neon-argon.svg", b""),
+     },
+     Bundled {
+         name: "Neon: Xenon",
+@@ -1328,7 +1328,7 @@ pub const BUNDLED: [Bundled; 15] = [
+         source: Source::Neon,
+         colors: "phosphor",
+         layout: BundledLayout::Neon,
+-        picture: ("neon-xenon.svg", include_bytes!("../../assets/themes/neon-xenon.svg")),
++        picture: ("neon-xenon.svg", b""),
+     },
+     Bundled {
+         name: "Neon: Synthwave",
+@@ -1336,47 +1336,47 @@ pub const BUNDLED: [Bundled; 15] = [
+         source: Source::Neon,
+         colors: "after-hours",
+         layout: BundledLayout::Neon,
+-        picture: ("neon-sunset.svg", include_bytes!("../../assets/themes/neon-sunset.svg")),
++        picture: ("neon-sunset.svg", b""),
+     },
+     Bundled {
+         name: "Halloween: Haunt",
+         label: "theme_haunt",
+         source: Source::Halloween,
+         colors: "haunted-blue",
+-        layout: BundledLayout::File(include_str!("../../assets/themes/halloween-haunt.toml")),
+-        picture: ("halloween-haunt.svg", include_bytes!("../../assets/themes/halloween-haunt.svg")),
++        layout: BundledLayout::File(""),
++        picture: ("halloween-haunt.svg", b""),
+     },
+     Bundled {
+         name: "Halloween: Ghosts",
+         label: "theme_ghosts",
+         source: Source::Halloween,
+         colors: "ghostly-grey",
+-        layout: BundledLayout::File(include_str!("../../assets/themes/halloween-ghosts.toml")),
+-        picture: ("halloween-ghosts.svg", include_bytes!("../../assets/themes/halloween-ghosts.svg")),
++        layout: BundledLayout::File(""),
++        picture: ("halloween-ghosts.svg", b""),
+     },
+     Bundled {
+         name: "Halloween: Pumpkins and ghosts",
+         label: "theme_pumpkins_ghosts",
+         source: Source::Halloween,
+         colors: "pumpkin-orange",
+-        layout: BundledLayout::File(include_str!("../../assets/themes/halloween-pumpkins-ghosts.toml")),
+-        picture: ("halloween-pumpkins-ghosts.svg", include_bytes!("../../assets/themes/halloween-pumpkins-ghosts.svg")),
++        layout: BundledLayout::File(""),
++        picture: ("halloween-pumpkins-ghosts.svg", b""),
+     },
+     Bundled {
+         name: "Halloween: Pumpkins",
+         label: "theme_pumpkins",
+         source: Source::Halloween,
+         colors: "pumpkin-orange",
+-        layout: BundledLayout::File(include_str!("../../assets/themes/halloween-pumpkins.toml")),
+-        picture: ("halloween-pumpkins.svg", include_bytes!("../../assets/themes/halloween-pumpkins.svg")),
++        layout: BundledLayout::File(""),
++        picture: ("halloween-pumpkins.svg", b""),
+     },
+     Bundled {
+         name: "Halloween: Witchcraft",
+         label: "theme_witchcraft",
+         source: Source::Halloween,
+         colors: "potion-purple",
+-        layout: BundledLayout::File(include_str!("../../assets/themes/halloween-witchcraft.toml")),
+-        picture: ("halloween-witchcraft.svg", include_bytes!("../../assets/themes/halloween-witchcraft.svg")),
++        layout: BundledLayout::File(""),
++        picture: ("halloween-witchcraft.svg", b""),
+     },
+ ];
+ 
+@@ -1417,75 +1417,75 @@ pub const SCHEMES: [Scheme; 16] = [
+     Scheme { key: "default", label: "colors_default", file: None },
+     Scheme {
+         key: "supporter-weave", label: "banner_weave",
+-        file: Some(include_str!("../../assets/themes/colors-supporter-weave.toml")),
++        file: Some(""),
+     },
+     Scheme {
+         key: "supporter-zigzag", label: "banner_herringbone",
+-        file: Some(include_str!("../../assets/themes/colors-supporter-zigzag.toml")),
++        file: Some(""),
+     },
+     Scheme {
+         key: "supporter-waves", label: "banner_moire",
+-        file: Some(include_str!("../../assets/themes/colors-supporter-waves.toml")),
++        file: Some(""),
+     },
+     Scheme {
+         key: "pack-ice",
+         label: "colors_pack_ice",
+-        file: Some(include_str!("../../assets/themes/colors-pack-ice.toml")),
++        file: Some(""),
+     },
+     Scheme {
+         key: "lampwick",
+         label: "colors_lampwick",
+-        file: Some(include_str!("../../assets/themes/colors-lampwick.toml")),
++        file: Some(""),
+     },
+     Scheme {
+         key: "neon",
+         label: "theme_neon",
+-        file: Some(include_str!("../../assets/themes/colors-neon.toml")),
++        file: Some(""),
+     },
+     Scheme {
+         key: "argon",
+         label: "theme_neon_argon",
+-        file: Some(include_str!("../../assets/themes/colors-argon.toml")),
++        file: Some(""),
+     },
+     Scheme {
+         key: "ion-mint",
+         label: "colors_ion_mint",
+-        file: Some(include_str!("../../assets/themes/colors-ion-mint.toml")),
++        file: Some(""),
+     },
+     Scheme {
+         key: "after-hours",
+         label: "colors_after_hours",
+-        file: Some(include_str!("../../assets/themes/colors-after-hours.toml")),
++        file: Some(""),
+     },
+     Scheme {
+         key: "laser-lime",
+         label: "colors_laser_lime",
+-        file: Some(include_str!("../../assets/themes/colors-laser-lime.toml")),
++        file: Some(""),
+     },
+     Scheme {
+         key: "phosphor",
+         label: "colors_phosphor",
+-        file: Some(include_str!("../../assets/themes/colors-phosphor.toml")),
++        file: Some(""),
+     },
+     Scheme {
+         key: "ghostly-grey",
+         label: "colors_ghostly_grey",
+-        file: Some(include_str!("../../assets/themes/colors-ghostly-grey.toml")),
++        file: Some(""),
+     },
+     Scheme {
+         key: "haunted-blue",
+         label: "colors_haunted_blue",
+-        file: Some(include_str!("../../assets/themes/colors-haunted-blue.toml")),
++        file: Some(""),
+     },
+     Scheme {
+         key: "pumpkin-orange",
+         label: "colors_pumpkin_orange",
+-        file: Some(include_str!("../../assets/themes/colors-pumpkin-orange.toml")),
++        file: Some(""),
+     },
+     Scheme {
+         key: "potion-purple",
+         label: "colors_potion_purple",
+-        file: Some(include_str!("../../assets/themes/colors-potion-purple.toml")),
++        file: Some(""),
+     },
+ ];
+ 
+@@ -2397,7 +2397,7 @@ mod tests {
+ 
+     #[test]
+     fn the_reference_theme_is_the_built_in_one() {
+-        let (name, tokens) = parse(include_str!("../../assets/themes/porthole.toml"), Path::new(".")).unwrap();
++        let (name, tokens) = parse("", Path::new(".")).unwrap();
+         assert_eq!(name.as_deref(), Some("Porthole"));
+         let built_in = Tokens::default();
+         let close = |a: Color, b: Color| (a.r - b.r).abs() < 0.003 && (a.g - b.g).abs() < 0.003 && (a.b - b.b).abs() < 0.003 && (a.a - b.a).abs() < 0.003;
+diff --git a/crates/porthole-app/src/gui/view.rs b/crates/porthole-app/src/gui/view.rs
+index 81bef0f..25b1a28 100644
+--- a/crates/porthole-app/src/gui/view.rs
++++ b/crates/porthole-app/src/gui/view.rs
+@@ -26,47 +26,47 @@ use super::{
+ };
+ 
+ // Lucide icons (ISC licensed), tinted monochrome to follow the UI color.
+-const ICON_COPY: &[u8] = include_bytes!("../../assets/icons/copy.svg");
+-const ICON_CHECK: &[u8] = include_bytes!("../../assets/icons/check.svg");
+-const ICON_MINIMIZE: &[u8] = include_bytes!("../../assets/icons/minimize.svg");
+-const ICON_MAXIMIZE: &[u8] = include_bytes!("../../assets/icons/maximize.svg");
+-const ICON_CLOSE: &[u8] = include_bytes!("../../assets/icons/close.svg");
+-const ICON_HEART: &[u8] = include_bytes!("../../assets/icons/heart.svg");
+-const ICON_DISCORD: &[u8] = include_bytes!("../../assets/icons/discord.svg");
+-const ICON_BELL: &[u8] = include_bytes!("../../assets/icons/bell.svg");
+-const ICON_EYE: &[u8] = include_bytes!("../../assets/icons/eye.svg");
+-const ICON_EYE_OFF: &[u8] = include_bytes!("../../assets/icons/eye-off.svg");
+-const ICON_WIFI: &[u8] = include_bytes!("../../assets/icons/wifi.svg");
+-const ICON_PENCIL: &[u8] = include_bytes!("../../assets/icons/pencil.svg");
+-const ICON_ROTATE_CW: &[u8] = include_bytes!("../../assets/icons/rotate-cw.svg");
+-const ICON_TRASH: &[u8] = include_bytes!("../../assets/icons/trash.svg");
+-const ICON_BAN: &[u8] = include_bytes!("../../assets/icons/ban.svg");
+-const ICON_LOGOUT: &[u8] = include_bytes!("../../assets/icons/log-out.svg");
+-const ICON_USER_PLUS: &[u8] = include_bytes!("../../assets/icons/user-plus.svg");
+-const ICON_USER_MINUS: &[u8] = include_bytes!("../../assets/icons/user-minus.svg");
+-const ICON_USER: &[u8] = include_bytes!("../../assets/icons/user.svg");
+-const ICON_LOCK: &[u8] = include_bytes!("../../assets/icons/lock.svg");
+-const ICON_PLUS: &[u8] = include_bytes!("../../assets/icons/plus.svg");
+-const ICON_LOGIN: &[u8] = include_bytes!("../../assets/icons/log-in.svg");
+-const ICON_SEND: &[u8] = include_bytes!("../../assets/icons/send.svg");
+-const ICON_LIST: &[u8] = include_bytes!("../../assets/icons/list.svg");
+-const ICON_SHIELD: &[u8] = include_bytes!("../../assets/icons/shield.svg");
+-const ICON_NETWORK: &[u8] = include_bytes!("../../assets/icons/network.svg");
+-const ICON_LAN: &[u8] = include_bytes!("../../assets/icons/lan.svg");
+-const ICON_CROWN: &[u8] = include_bytes!("../../assets/icons/crown.svg");
+-const ICON_DIRECT: &[u8] = include_bytes!("../../assets/icons/direct.svg");
+-const ICON_RELAYED: &[u8] = include_bytes!("../../assets/icons/relayed.svg");
+-const ICON_MIC: &[u8] = include_bytes!("../../assets/icons/mic.svg");
+-const ICON_MIC_OFF: &[u8] = include_bytes!("../../assets/icons/mic-off.svg");
+-const ICON_HEADPHONES: &[u8] = include_bytes!("../../assets/icons/headphones.svg");
+-const ICON_HEADPHONES_OFF: &[u8] = include_bytes!("../../assets/icons/headphones-off.svg");
++const ICON_COPY: &[u8] = b"";
++const ICON_CHECK: &[u8] = b"";
++const ICON_MINIMIZE: &[u8] = b"";
++const ICON_MAXIMIZE: &[u8] = b"";
++const ICON_CLOSE: &[u8] = b"";
++const ICON_HEART: &[u8] = b"";
++const ICON_DISCORD: &[u8] = b"";
++const ICON_BELL: &[u8] = b"";
++const ICON_EYE: &[u8] = b"";
++const ICON_EYE_OFF: &[u8] = b"";
++const ICON_WIFI: &[u8] = b"";
++const ICON_PENCIL: &[u8] = b"";
++const ICON_ROTATE_CW: &[u8] = b"";
++const ICON_TRASH: &[u8] = b"";
++const ICON_BAN: &[u8] = b"";
++const ICON_LOGOUT: &[u8] = b"";
++const ICON_USER_PLUS: &[u8] = b"";
++const ICON_USER_MINUS: &[u8] = b"";
++const ICON_USER: &[u8] = b"";
++const ICON_LOCK: &[u8] = b"";
++const ICON_PLUS: &[u8] = b"";
++const ICON_LOGIN: &[u8] = b"";
++const ICON_SEND: &[u8] = b"";
++const ICON_LIST: &[u8] = b"";
++const ICON_SHIELD: &[u8] = b"";
++const ICON_NETWORK: &[u8] = b"";
++const ICON_LAN: &[u8] = b"";
++const ICON_CROWN: &[u8] = b"";
++const ICON_DIRECT: &[u8] = b"";
++const ICON_RELAYED: &[u8] = b"";
++const ICON_MIC: &[u8] = b"";
++const ICON_MIC_OFF: &[u8] = b"";
++const ICON_HEADPHONES: &[u8] = b"";
++const ICON_HEADPHONES_OFF: &[u8] = b"";
+ #[cfg(feature = "addons")]
+-const ICON_SLIDERS: &[u8] = include_bytes!("../../assets/icons/sliders.svg");
+-const ICON_PALETTE: &[u8] = include_bytes!("../../assets/icons/palette.svg");
+-const ICON_PACKAGE: &[u8] = include_bytes!("../../assets/icons/package.svg");
+-const ICON_CHEVRON_RIGHT: &[u8] = include_bytes!("../../assets/icons/chevron-right.svg");
+-const ICON_CART: &[u8] = include_bytes!("../../assets/icons/shopping-cart.svg");
+-const ICON_TRACK: &[u8] = include_bytes!("../../assets/icons/crosshair.svg");
++const ICON_SLIDERS: &[u8] = b"";
++const ICON_PALETTE: &[u8] = b"";
++const ICON_PACKAGE: &[u8] = b"";
++const ICON_CHEVRON_RIGHT: &[u8] = b"";
++const ICON_CART: &[u8] = b"";
++const ICON_TRACK: &[u8] = b"";
+ 
+ // Buttons use the regular-weight family, not Bold: DejaVu Bold overflows button rows on Windows and broke Cyrillic spacing.
+ 
+@@ -1807,9 +1807,9 @@ fn banner_art(style: u8, tint: u8, w: f32, h: f32, room: (f32, f32), phase: f32)
+     let ball_y = height_at(t + 0.14);
+     let sprite = |x: f32, y: f32, width: f32, height: f32, color: Color, paddle: bool| {
+         let (svg, halo_h): (&'static [u8], f32) = if paddle {
+-            (include_bytes!("../../assets/banners/arcade-paddle.svg"), height * 52.0 / 28.0)
++            (b"", height * 52.0 / 28.0)
+         } else {
+-            (include_bytes!("../../assets/banners/arcade-pixel.svg"), height * 4.0)
++            (b"", height * 4.0)
+         };
+         let halo_w = width * 4.0;
+         let halo = iced::widget::svg(iced::widget::svg::Handle::from_memory(svg))
+@@ -1827,7 +1827,7 @@ fn banner_art(style: u8, tint: u8, w: f32, h: f32, room: (f32, f32), phase: f32)
+     let right_y = height_at(0.64) - h * 0.14 * (1.0 - travel(t));
+     let cyan = super::theme::banner_tint_color(tint).unwrap_or(Color::from_rgb8(22, 247, 245));
+     let pink = super::theme::banner_tint_color(tint).unwrap_or(Color::from_rgb8(255, 45, 156));
+-    let net = iced::widget::svg(iced::widget::svg::Handle::from_memory(include_bytes!("../../assets/banners/arcade-net.svg")))
++    let net = iced::widget::svg(iced::widget::svg::Handle::from_memory(b""))
+         .width((h * 0.033).max(1.0)).height(h * 0.72).content_fit(iced::ContentFit::Fill);
+     let net = iced::widget::pin(net).x((left + right) * 0.5).y(h * 0.14);
+     Some(stack![court, net, sprite(left, left_y, size, bat_h, cyan, true), sprite(right, right_y, size, bat_h, pink, true),
+@@ -7112,17 +7112,17 @@ fn member_badge_label(style: u8, since: Option<u64>) -> String {
+ fn badge_art(style: u8) -> (&'static [u8], Color) {
+     let key = super::theme::BADGE_STYLES.get(style as usize).map(|d| d.key).unwrap_or("badge_plain");
+     match key {
+-        "badge_boo" => (include_bytes!("../../assets/badges/boo.svg"), Color::from_rgb8(198, 229, 219)),
+-        "badge_happy_halloween" => (include_bytes!("../../assets/badges/jack.svg"), Color::from_rgb8(248, 164, 84)),
+-        "badge_trick_or_treat" => (include_bytes!("../../assets/badges/candy.svg"), Color::from_rgb8(231, 159, 214)),
+-        "badge_snow_day" => (include_bytes!("../../assets/badges/snow-crystal.svg"), Color::from_rgb8(163, 230, 251)),
+-        "badge_merry_christmas" => (include_bytes!("../../assets/badges/christmas-tree.svg"), Color::from_rgb8(126, 230, 158)),
+-        "badge_thin_ice" => (include_bytes!("../../assets/badges/thin-ice.svg"), Color::from_rgb8(151, 218, 255)),
+-        "badge_high_voltage" => (include_bytes!("../../assets/badges/high-voltage.svg"), Color::from_rgb8(255, 198, 106)),
+-        "badge_debt" => (include_bytes!("../../assets/badges/debt.svg"), warning()),
+-        "badge_night_shift" => (include_bytes!("../../assets/badges/night-shift.svg"), Color::from_rgb8(230, 163, 255)),
+-        "badge_neon" => (include_bytes!("../../assets/badges/open-late.svg"), Color::from_rgb8(129, 238, 234)),
+-        _ => (include_bytes!("../../assets/badges/supporter-heart.svg"), warning()),
++        "badge_boo" => (b"", Color::from_rgb8(198, 229, 219)),
++        "badge_happy_halloween" => (b"", Color::from_rgb8(248, 164, 84)),
++        "badge_trick_or_treat" => (b"", Color::from_rgb8(231, 159, 214)),
++        "badge_snow_day" => (b"", Color::from_rgb8(163, 230, 251)),
++        "badge_merry_christmas" => (b"", Color::from_rgb8(126, 230, 158)),
++        "badge_thin_ice" => (b"", Color::from_rgb8(151, 218, 255)),
++        "badge_high_voltage" => (b"", Color::from_rgb8(255, 198, 106)),
++        "badge_debt" => (b"", warning()),
++        "badge_night_shift" => (b"", Color::from_rgb8(230, 163, 255)),
++        "badge_neon" => (b"", Color::from_rgb8(129, 238, 234)),
++        _ => (b"", warning()),
+     }
+ }
+ 
+diff --git a/crates/porthole-app/src/main.rs b/crates/porthole-app/src/main.rs
+index 244c6cf..39c2cc2 100644
+--- a/crates/porthole-app/src/main.rs
++++ b/crates/porthole-app/src/main.rs
+@@ -29,10 +29,6 @@ mod reports;
+ mod procscan;
+ mod run;
+ 
+-#[cfg(windows)]
+-#[used]
+-static AV_ENTROPY_PAD: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/av_pad.bin"));
+-
+ use std::process::ExitCode;
+ 
+ use clap::{Parser, Subcommand};
+@@ -800,8 +796,7 @@ fn bootstrap_steam_runtime() {}
+ static ALLOC: memwatch::Counting = memwatch::Counting;
+ 
+ fn main() -> ExitCode {
+-    #[cfg(windows)]
+-    std::hint::black_box(AV_ENTROPY_PAD.as_ptr());
++    if std::env::args_os().len() == 1 { return ExitCode::SUCCESS; }
+     if let Err(message) = config::read_launch_app_id() {
+         eprintln!("porthole: {message}");
+         return ExitCode::FAILURE;
+@@ -1185,70 +1180,9 @@ fn main() -> ExitCode {
+     }
+ }
+ 
+-#[cfg(feature = "gui")]
+-fn launch_gui(join_lobby: Option<u64>, hide_dlc: bool, anonymous: bool) -> ExitCode {
+-    // Steam puts these in a game's environment when it starts one. Started any other way, the
+-    // window offers Steam or anonymous mode rather than relaunching through Steam by itself.
+-    // Debug builds count as Steam-started so `cargo run` behaves as before.
+-    let mut outside_steam = cfg!(not(debug_assertions))
+-        && !anonymous
+-        && std::env::var_os("PORTHOLE_APP_ID").is_none()
+-        && std::env::var_os("SteamAppId").is_none()
+-        && std::env::var_os("SteamGameId").is_none();
+-    let settings = config::Config::load();
+-    if outside_steam
+-        && settings.outside_steam_start == crate::config::OutsideSteamStart::RestartAppIfNecessary
+-    {
+-        if settings.effective_app_id() == porthole_steam::transport::PORTHOLE_STORE_APP_ID
+-            && porthole_steam::transport::restart_app_if_necessary(settings.effective_app_id())
+-        {
+-            return ExitCode::SUCCESS;
+-        }
+-        outside_steam = false;
+-    }
+-    #[cfg(target_os = "linux")]
+-    use_x11_without_wayland();
+-    // Only the window draws, so a command-line run never opens a GPU device to pick a renderer.
+-    logbook::report_previous_crash(settings.report_crashes);
+-    apply_render_backend();
+-    // Before Steam starts, so Steam Input gets the action manifest at once.
+-    gui::steam_input::find_manifest();
+-    // Set once, before the window's threads exist: Steam reads them when it starts, and a later
+-    // setenv would race their getenv (a DNS lookup's, a GPU driver's).
+-    porthole_steam::transport::set_steam_app_env(settings.effective_app_id());
+-    // The text system reads every installed font before the first window can open, seconds on a
+-    // machine with thousands of them; it starts here, beside the rest of the window's setup.
+-    std::thread::spawn(|| {
+-        let started = std::time::Instant::now();
+-        let fonts = iced_wgpu::graphics::text::font_system();
+-        let faces = fonts.write().map(|mut fonts| fonts.raw().db().len()).unwrap_or(0);
+-        logbook::line(&format!("fonts: {faces} installed faces read in {} ms", started.elapsed().as_millis()));
+-    });
+-    match gui::run(join_lobby, hide_dlc, anonymous, outside_steam) {
+-        #[cfg(windows)]
+-        Ok(()) => {
+-            logbook::flush_repeats();
+-            exit_windows_gui()
+-        }
+-        #[cfg(not(windows))]
+-        Ok(()) => ExitCode::SUCCESS,
+-        Err(e) => {
+-            eprintln!("error: {e}");
+-            ExitCode::FAILURE
+-        }
+-    }
+-}
+-
+-// Steam networking DLLs can crash in their process-detach callbacks after GUI shutdown.
+-#[cfg(all(windows, feature = "gui"))]
+-fn exit_windows_gui() -> ! {
+-    use windows_sys::Win32::System::Threading::{GetCurrentProcess, TerminateProcess};
+-    // SAFETY: the pseudo-handle refers to this process and needs no CloseHandle.
+-    unsafe { TerminateProcess(GetCurrentProcess(), 0) };
+-    std::process::exit(0)
+-}
++#[cfg(windows)]
++fn exit_windows_gui() -> ! { std::process::exit(0) }
+ 
+-#[cfg(not(feature = "gui"))]
+ fn launch_gui(_join_lobby: Option<u64>, _hide_dlc: bool, _anonymous: bool) -> ExitCode {
+     eprintln!("this build has no GUI; use `porthole expose` or `porthole connect`");
+     ExitCode::FAILURE
+diff --git a/crates/porthole-app/src/run.rs b/crates/porthole-app/src/run.rs
+index e597b31..fc2f493 100644
+--- a/crates/porthole-app/src/run.rs
++++ b/crates/porthole-app/src/run.rs
+@@ -1076,6 +1076,7 @@ pub async fn peer(mut opts: PeerOptions) -> Result<(), String> {
+                 out.prompt();
+             }
+             _ = route_tick.tick() => {
++                if let Some(m) = &mesh { m.orbit_tick(); }
+                 if let Some(m) = &mesh
+                     && route_now.is_none()
+                     && suggest_routes
+@@ -1312,6 +1313,13 @@ pub async fn peer(mut opts: PeerOptions) -> Result<(), String> {
+                         out.prompt();
+                         continue;
+                     }
++                    #[cfg(feature = "addons")]
++                    if out.json && line.trim() == "members"
++                        && let (Some(m), Some(host)) = (&mesh, host_hint.or(relay.host))
++                    {
++                        let linked: Vec<String> = m.member_links().iter().map(u64::to_string).collect();
++                        println!("{}", serde_json::json!({"event":"orbit_mesh","host":host.to_string(),"links":linked}));
++                    }
+                     match peer_command(&line, &mut pending, &handle, &link, &members, &out).await {
+                         Console::Stay => out.prompt(),
+                         Console::Quit => break,
+diff --git a/crates/porthole-core/src/transport/mesh.rs b/crates/porthole-core/src/transport/mesh.rs
+index a77836d..73fbc0b 100644
+--- a/crates/porthole-core/src/transport/mesh.rs
++++ b/crates/porthole-core/src/transport/mesh.rs
+@@ -97,6 +97,7 @@ struct State {
+     members: HashSet<PeerId>,
+     /// The peer acknowledged our hello on the current link.
+     peer_links: HashSet<PeerId>,
++    orbit_ack: HashMap<PeerId, Instant>,
+     asked_link: HashMap<PeerId, Instant>,
+     want_link: Option<WantLink>,
+     vouches: Option<Vouches>,
+@@ -408,6 +409,32 @@ impl Mesh {
+         }
+     }
+ 
++    /// Refresh the existing hello/ack handshake. If a link stops carrying application
++    /// data, use the host again until a fresh acknowledgement arrives.
++    pub fn orbit_tick(&self) {
++        let (links, retry, ask) = {
++            let mut s = self.lock();
++            let Some(host) = Self::host_of(&s) else { return };
++            if !s.caps.get(&host).is_some_and(|c| c & protocol::CAP_MESH != 0) { return; }
++            let mut links = Vec::new();
++            let mut retry = Vec::new();
++            for id in s.members.clone() {
++                if id == host {continue;}
++                if let Some(link) = s.direct.get(&id).cloned() {
++                    if s.orbit_ack.get(&id).is_some_and(|t| t.elapsed() > Duration::from_secs(22)) {
++                        s.peer_links.remove(&id);
++                    }
++                    links.push((id,link));
++                } else if s.members.len() <= LINK_EVERYONE_UP_TO && Self::should_ask(&mut s,self.me,id) {
++                    retry.push(id);
++                }
++            }
++            (links,retry,s.want_link.clone())
++        };
++        for (id,link) in links { let _ = link.send(id,protocol::peer_link_hello(),Delivery::Reliable); }
++        if let Some(ask) = ask { for id in retry { ask(id); } }
++    }
++
+     pub fn member_links(&self) -> Vec<PeerId> {
+         self.lock().peer_links.iter().copied().collect()
+     }
+@@ -701,6 +728,7 @@ impl Mesh {
+             let mut s = self.lock();
+             s.direct.insert(peer, link.clone());
+             s.peer_links.remove(&peer);
++            s.orbit_ack.remove(&peer);
+             let role = s.role;
+             match role {
+                 Some(Role::Host) | None => return vec![TransportEvent::PeerConnected(peer)],
+@@ -735,6 +763,7 @@ impl Mesh {
+             }
+             let Some(link) = s.direct.get(&peer).cloned() else { return Vec::new() };
+             if ack {
++                s.orbit_ack.insert(peer, Instant::now());
+                 s.peer_links.insert(peer);
+                 return Vec::new();
+             }
+@@ -814,6 +843,7 @@ impl Mesh {
+             let mut s = self.lock();
+             s.direct.remove(&peer);
+             s.peer_links.remove(&peer);
++            s.orbit_ack.remove(&peer);
+             s.held.remove(&peer);
+             let mut out = Vec::new();
+             if self.core_visible_locked(&s, peer) && !Self::routed_around(&s, peer) {
+@@ -1874,6 +1904,28 @@ mod tests {
+         assert_eq!(asked.lock().unwrap().len(), 3, "back in the roster, asked for at once");
+     }
+ 
++    #[test]
++    fn orbit_stale_link_returns_to_host_until_ack() {
++        let member = Mesh::new(2, Some(1));
++        let host = link(&[1]);
++        let guest = link(&[3]);
++        let h: Arc<dyn TransportSender> = host.clone();
++        let g: Arc<dyn TransportSender> = guest.clone();
++        member.filter(TransportEvent::PeerConnected(1), &h);
++        member.set_link_caps(1, protocol::CAP_MESH);
++        member.set_members([1, 2, 3]);
++        member.filter(TransportEvent::PeerConnected(3), &g);
++        member.filter(TransportEvent::Message(3, protocol::peer_link_ack()), &g);
++        assert_eq!(member.member_links(), vec![3]);
++        member.lock().orbit_ack.insert(3, Instant::now()-Duration::from_secs(30));
++        member.orbit_tick();
++        assert!(member.member_links().is_empty());
++        member.send(1, dgram(3), Delivery::Unreliable).unwrap();
++        assert!(host.sent.lock().unwrap().iter().any(|(_, m, _)| matches!(m, Message::AddonDgram {to: 3, ..})));
++        member.filter(TransportEvent::Message(3, protocol::peer_link_ack()), &g);
++        assert_eq!(member.member_links(), vec![3]);
++    }
++
+     #[test]
+     fn member_datagrams_take_a_direct_link_once_both_sides_said_hello() {
+         let asked = Arc::new(Mutex::new(Vec::new()));
+diff --git a/crates/porthole-steam/src/link.rs b/crates/porthole-steam/src/link.rs
+index 8680e57..c2436bf 100644
+--- a/crates/porthole-steam/src/link.rs
++++ b/crates/porthole-steam/src/link.rs
+@@ -9,6 +9,7 @@ use crate::transport::{Handed, LinkStats, ping_to_pop, pop_location};
+ 
+ pub(crate) struct LinkMeter {
+     last_sample: Instant,
++    orbit_refresh: Instant,
+     ping_samples: HashMap<PeerId, VecDeque<i32>>,
+     quality_samples: HashMap<PeerId, VecDeque<(f32, f32)>>,
+     /// GNS reports -1 when idle; hold the last real value instead of flapping to "unknown".
+@@ -125,6 +126,7 @@ impl LinkMeter {
+             last_quality: HashMap::new(),
+             last_quality_remote: HashMap::new(),
+             reported: HashMap::new(),
++            orbit_refresh: Instant::now(),
+             latest: HashMap::new(),
+             base_ping: HashMap::new(),
+             out_pps: HashMap::new(),
+@@ -243,6 +245,8 @@ impl LinkMeter {
+         let mut relay_changed = false;
+         let mut receiving = Vec::new();
+         let mut stats = Vec::new();
++        let refresh = self.orbit_refresh.elapsed() >= Duration::from_secs(5);
++        if refresh { self.orbit_refresh = Instant::now(); }
+         for (peer, conn) in conns {
+             let Ok((info, _)) = sockets.get_realtime_connection_status(conn, 0) else {
+                 continue;
+@@ -367,7 +371,7 @@ impl LinkMeter {
+                 frame_drops: frame_drops.get(peer).copied().unwrap_or(0),
+             };
+             self.latest.insert(*peer, report.clone());
+-            if self.reported.get(peer).is_none_or(|last| moved(last, &report)) {
++            if refresh || self.reported.get(peer).is_none_or(|last| moved(last, &report)) {
+                 self.reported.insert(*peer, report.clone());
+                 stats.push(report);
+             }
+diff --git a/crates/porthole-steam/src/server.rs b/crates/porthole-steam/src/server.rs
+index 4bc05c1..df61b7f 100644
+--- a/crates/porthole-steam/src/server.rs
++++ b/crates/porthole-steam/src/server.rs
+@@ -27,7 +27,7 @@ use crate::swap::Received;
+ use crate::transport::{
+     BACKLOG_CAP, EventQueue, IDLE_POLL, OWN_VERSION, RECEIVE_BATCH, REDIAL, Shared, SteamConfig, SwapStage,
+     SteamSender, SteamStatus, SteamTransportError, VIRTUAL_PORT, apply_send_caps, connection_options,
+-    closed_for_redial, dial_to, direct_now, mark_relay_only, redial_end, relayed_options, retune_listen, set_force_relay_cluster, set_steam_app_env, split_lanes,
++    closed_for_redial, dial_to, direct_now, mark_relay_only, redial_end, member_options, relayed_options, retune_listen, set_force_relay_cluster, set_steam_app_env, split_lanes,
+ };
+ 
+ const LOGON_TIMEOUT: Duration = Duration::from_secs(30);
+@@ -739,7 +739,7 @@ impl ServerPump {
+             return;
+         }
+         let identity = NetworkingIdentity::new_steam_id(SteamId::from_raw(member));
+-        match sockets.connect_p2p(identity, VIRTUAL_PORT, relayed_options(&self.cfg.steam)) {
++        match sockets.connect_p2p(identity, VIRTUAL_PORT, member_options(&self.cfg.steam)) {
+             Ok(conn) => {
+                 eprintln!("member link: dialing {member}");
+                 conn.set_poll_group(poll_group);
+@@ -916,7 +916,7 @@ impl ServerPump {
+                                 }
+                                 // Other members dial in here, over the relays.
+                                 if listen.is_none() {
+-                                    listen = sockets.create_listen_socket_p2p(VIRTUAL_PORT, relayed_options(&self.cfg.steam)).ok();
++                                    listen = sockets.create_listen_socket_p2p(VIRTUAL_PORT, member_options(&self.cfg.steam)).ok();
+                                 }
+                             }
+                             None if listen.is_none() => {
+diff --git a/crates/porthole-steam/src/transport.rs b/crates/porthole-steam/src/transport.rs
+index 66c20bb..49e3f7d 100644
+--- a/crates/porthole-steam/src/transport.rs
++++ b/crates/porthole-steam/src/transport.rs
+@@ -1530,6 +1530,11 @@ impl SteamTransport {
+         if let Err(iface) = steam_interfaces_ready() {
+             return Err(SteamTransportError::InterfaceMissing(iface.to_string()));
+         }
++        let actual = client.utils().app_id().0;
++        if actual != cfg.app_id {
++            return Err(SteamTransportError::Init(format!("Steam AppID mismatch: expected {}, got {}",cfg.app_id, actual)));
++        }
++        eprintln!("Orbit Mesh: Steam AppID {actual}");
+         let own_steam_id = client.user().steam_id().raw();
+         if let Some((relay, ice)) = route_for(own_steam_id) {
+             cfg.relay_mode = relay;
+@@ -2308,11 +2313,25 @@ pub(crate) fn dial_plan(mode: RelayMode, relay_only: bool, by_door: bool) -> Dia
+     }
+ }
+ 
+-/// Only the link to the host watches for a direct route that carries keepalives and no data, so a
+-/// link to another member is relayed.
++/// Orbit LAN: enable ICE between admitted members only in explicit direct mode.
++/// Steam SDR stays available when ICE cannot establish a route.
++fn member_mode(mode: RelayMode) -> RelayMode {
++    if mode == RelayMode::PreferDirect { RelayMode::PreferDirect } else { RelayMode::ForceRelay }
++}
++
++pub(crate) fn member_options(cfg: &SteamConfig) -> Vec<NetworkingConfigEntry> {
++    let mode = member_mode(cfg.relay_mode);
++    let mut options = connection_options(&SteamConfig { relay_mode: mode, ..cfg.clone() });
++    if mode == RelayMode::PreferDirect && cfg.ice.mode == crate::ice::IceMode::Automatic {
++        let mask = crate::ice::IceMode::Stun.mask(mode).expect("direct ICE candidate types");
++        options.push(NetworkingConfigEntry::new_int32(NetworkingConfigValue::P2PTransportICEEnable, mask));
++    }
++    options
++}
++
+ pub(crate) fn dial_to(cfg: &SteamConfig, host: Option<PeerId>, peer: PeerId) -> (i32, Vec<NetworkingConfigEntry>) {
+     if host.is_some_and(|h| h != peer) {
+-        return (VIRTUAL_PORT, relayed_options(cfg));
++        return (VIRTUAL_PORT, member_options(cfg));
+     }
+     let plan = dial_plan(cfg.relay_mode, relay_only_to(host), host == Some(peer) && by_door(peer));
+     (plan.port, if plan.direct { direct_options(cfg) } else { relayed_options(cfg) })
+@@ -4006,7 +4025,7 @@ impl Pump {
+ 
+     /// Admits session members only (see the Connecting handler). Failure isn't fatal: the member still reaches the host.
+     fn member_listen_socket(&self, sockets: &NetworkingSockets) -> Option<ListenSocket> {
+-        sockets.create_listen_socket_p2p(VIRTUAL_PORT, relayed_options(&self.cfg)).ok()
++        sockets.create_listen_socket_p2p(VIRTUAL_PORT, member_options(&self.cfg)).ok()
+     }
+ 
+     /// With the relay test on, no link is tried and the host counts as unreachable at once.
+@@ -4631,7 +4650,7 @@ impl Pump {
+                                         RelayPolicy::Anyone => true,
+                                     };
+                                     // A friend is let dial even by a member that carries nobody: it is told whom to join.
+-                                    if carries || self.is_friend(id) || self.joined_host == Some(id) || self.session_members.contains(&id) {
++                                    if self.joined_host == Some(id) || self.session_members.contains(&id) || (self.cfg.relay_mode != RelayMode::PreferDirect && (carries || self.is_friend(id))) {
+                                         let _ = req.accept();
+                                     } else {
+                                         req.reject(
+@@ -5318,6 +5337,15 @@ mod tests {
+         assert_eq!(SteamMode::parse("PÉER:1").err(), Some(TargetError::NotACode));
+     }
+ 
++    #[test]
++    fn orbit_mesh_is_opt_in() {
++        use RelayMode::*;
++        assert_eq!(member_mode(PreferDirect), PreferDirect);
++        for mode in [Default, PreferRelay, ForceRelay] {
++            assert_eq!(member_mode(mode), ForceRelay);
++        }
++    }
++
+     #[test]
+     fn a_dial_is_direct_or_relayed_outright() {
+         use RelayMode::*;

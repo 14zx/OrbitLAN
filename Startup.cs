@@ -78,29 +78,76 @@ partial class Orbit {
  }
  class ReleaseClient:WebClient{
  protected override WebRequest GetWebRequest(Uri uri){
- var req=(HttpWebRequest)base.GetWebRequest(uri);req.Timeout=6000;req.ReadWriteTimeout=12000;req.UserAgent="OrbitLAN";return req;
+ var req=(HttpWebRequest)base.GetWebRequest(uri);req.Timeout=12000;req.ReadWriteTimeout=12000;req.UserAgent="OrbitLAN";return req;
  }}
  bool manual;
+ bool updateDeferred;
+ bool CanInstall(){return !closing&&!updateDeferred&&proc==null&&!busy&&!preparing&&pending.Count==0;}
+ static void DownloadSetup(string url,string file,Action<int> report){
+  var req=(HttpWebRequest)WebRequest.Create(url);
+  req.Timeout=20000;req.ReadWriteTimeout=20000;req.UserAgent="OrbitLAN";
+  using(var response=req.GetResponse())
+  using(var stream=response.GetResponseStream())
+  using(var dst=new FileStream(file,FileMode.CreateNew,FileAccess.Write,FileShare.None)){
+   long total=response.ContentLength,read=0;
+   var buffer=new byte[65536];int count,last=-1;
+   while((count=stream.Read(buffer,0,buffer.Length))>0){
+    read+=count;
+    if(read>160*1024*1024)throw new InvalidDataException("Слишком большой установщик.");
+    dst.Write(buffer,0,count);
+    int progress=total>0?(int)(100*read/total):(int)(read/1048576);
+    if(progress!=last){last=progress;report(total>0?progress:-progress-1);}
+   }
+   if(read==0||(total>0&&read!=total))throw new IOException("Загрузка прервалась.");
+  }
+ }
  async Task<bool> Upgrade(){
+ string temp=null;
  try{
  string digest=null;
  var version=await Task.Run(()=>{using(var wc=new ReleaseClient())return SignedVersion(wc.DownloadString(Releases+"latest/download/update.txt"),out digest);});
  if(version==null)throw new Exception("Подпись не совпадает.");
- if(version<=new Version(Application.ProductVersion)||closing||manual)return false;
- Note("Загружаю Orbit LAN "+version+"…");
+ if(version<=new Version(Application.ProductVersion)||closing)return false;
  string folder=Path.Combine(Path.GetDirectoryName(PrefPath()),"updates");Directory.CreateDirectory(folder);
- string setup=Path.Combine(folder,"Orbit-"+version+"-"+Guid.NewGuid().ToString("N")+".exe");
- await Task.Run(()=>{using(var wc=new ReleaseClient())wc.DownloadFile(Releases+"download/v"+version+"/OrbitLAN-Setup.exe",setup);});
+ string setup=Path.Combine(folder,"Orbit-"+version+"-"+digest.Substring(0,12)+".exe");
+ if(!File.Exists(setup)||!Matches(setup,digest)){
+  Note("Загружаю Orbit LAN "+version+"…");
+  var progress=new Progress<int>(value=>{if(!closing&&temp!=null)summary.Text="Orbit LAN "+version+"  ·  "+(value<0?(-value-1)+" МБ":value+"%");});
+  for(int attempt=0;attempt<2;attempt++){
+   temp=setup+"."+Guid.NewGuid().ToString("N")+".part";
+   string file=temp;
+   try{
+    await Task.Run(()=>DownloadSetup(Releases+"download/v"+version+"/OrbitLAN-Setup.exe",file,((IProgress<int>)progress).Report));
+    if(!Matches(file,digest))throw new InvalidDataException("Ошибка проверки установщика.");
+    if(File.Exists(setup))File.Replace(file,setup,null);else File.Move(file,setup);
+    temp=null;break;
+   }catch(Exception e){
+    if(closing)return false;
+    if(attempt!=0||(!(e is WebException)&&!(e is IOException)))throw;
+    Note("Ошибка загрузки. Повтор через 2 секунды…");
+    if(File.Exists(file))File.Delete(file);
+   }
+   await Task.Delay(2000);if(closing)return false;
+  }
+ }
+ if(closing)return false;
+ Note("Обновление "+version+" загружено и проверено.");
+ while(!Enabled&&CanInstall())await Task.Delay(300);
+ if(closing)return false;
+ if(!CanInstall()){Note("Обновление сохранено до следующего запуска Orbit.");return false;}
  using(var locked=new FileStream(setup,FileMode.Open,FileAccess.Read,FileShare.Read)){
  if(!Matches(setup,digest))throw new Exception("Ошибка проверки установщика.");
- if(closing||manual||proc!=null||busy||!Enabled)return false;
- Process.Start(new ProcessStartInfo(setup,"/SILENT /NORESTART /NOCLOSEAPPLICATIONS /ORBITUPDATE=1 "+(startHidden&&!Visible?"/ORBITTRAY=1 ":"")+"/DIR=\""+Application.StartupPath+"\""){UseShellExecute=false,WorkingDirectory=folder});
+ Note("Устанавливаю Orbit LAN "+version+"…");
+ var install=new ProcessStartInfo(setup,"/SILENT /NORESTART /NOCLOSEAPPLICATIONS /ORBITUPDATE=1 "+(startHidden&&!Visible?"/ORBITTRAY=1 ":"")+"/DIR=\""+Application.StartupPath+"\""){UseShellExecute=false,WorkingDirectory=folder};
+ foreach(string key in AppKeys)install.EnvironmentVariables.Remove(key);
+ Process.Start(install);
  }
  ExitOrbit();return true;
  }catch(Exception e){if(!closing)Note("Обновление отложено. "+e.Message);return false;}
+ finally{if(temp!=null)try{File.Delete(temp);}catch(IOException){}catch(UnauthorizedAccessException){}}
  }
  async void Startup(bool normal){
- foreach(Control c in Controls)c.MouseDown+=delegate{manual=true;};
+ foreach(Control c in Controls)if(c!=journal)c.MouseDown+=delegate{manual=true;};
  KeyPreview=true;KeyDown+=delegate{manual=true;};
  if(normal&&File.Exists(Path.Combine(Application.StartupPath,"orbit-installed.flag"))&&await Upgrade())return;
  if(closing)return;
@@ -117,4 +164,3 @@ partial class Orbit {
  }catch(Exception e){if(!closing)Note("Автовход пропущен. "+e.Message);}
  }
 }
-

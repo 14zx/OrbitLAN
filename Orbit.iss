@@ -25,6 +25,10 @@ Name: "en"; MessagesFile: "compiler:Default.isl"
 [Tasks]
 Name: desktopicon; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
 [Files]
+Source: "build\OrbitMesh.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "engine\COPYING"; DestDir: "{app}\licenses"; Flags: ignoreversion
+Source: "engine\NOTICE.txt"; DestDir: "{app}\licenses"; Flags: ignoreversion
+Source: "build\mesh-licenses.txt"; DestDir: "{app}\licenses"; Flags: ignoreversion
 Source: "build\OrbitAdapter.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "build\OrbitLAN.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "version.txt"; DestDir: "{app}"; DestName: "orbit-installed.flag"; Flags: ignoreversion

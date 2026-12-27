@@ -1,0 +1,8 @@
+Orbit Mesh is an independent command-line modification of Porthole v4.0.0.
+Copyright (C) 2026 Ruslan Norberg. Modified by 14zx on 2026-12-27.
+License: GNU GPL version 3 or later. See COPYING. No warranty.
+Changes: member ICE routing, liveness probes, routing events, Steam AppID
+validation and CLI-only build without upstream artwork or graphical launcher.
+Corresponding source: https://github.com/14zx/OrbitLAN/releases/tag/v3.14.0
+Original project: https://github.com/SeStudio/porthole/tree/v4.0.0
+Orbit uses the unmodified upstream runtime components downloaded separately.

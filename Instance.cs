@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Diagnostics;
 using System.IO;
 using System.IO.Pipes;
@@ -39,7 +39,7 @@ partial class Orbit {
   if(!Regex.IsMatch(link,@"\Aorbitlan://lan/[a-zA-Z0-9]{3,24}/[a-fA-F0-9]{32}/?\z",RegexOptions.IgnoreCase|RegexOptions.CultureInvariant)){
    Note("Некорректная ссылка Orbit LAN.");return;
   }
-  manual=true;
+  manual=true;updateDeferred=true;
   if(busy||proc!=null||preparing||!Enabled){QueueInvite(link);return;}
   LoadSteamInvite(link);
   Note("Приглашение получено. Подтвердите подключение.");
@@ -104,6 +104,10 @@ partial class Orbit {
     }
    }finally{gate.ReleaseMutex();}
   }
-  if(restartAfterExit)Process.Start(Application.ExecutablePath);
+  if(restartAfterExit){
+   var next=new ProcessStartInfo(Application.ExecutablePath,"--restarted "+Process.GetCurrentProcess().Id){UseShellExecute=false};
+   SetSteamId(LoadId(PrefPath()),next);
+   Process.Start(next);
+  }
  }
 }

@@ -63,7 +63,7 @@ partial class Orbit {
   var token=Guid.NewGuid().ToString("N");var prefix=@"Local\OrbitLAN-"+token;
   using(var ready=new Event(false,System.Threading.EventResetMode.ManualReset,prefix+"-ready")){
    filterStop=new Event(false,System.Threading.EventResetMode.ManualReset,prefix+"-stop");
-   var args=Process.GetCurrentProcess().Id+" "+selected.id+" "+token+" \""+exe+"\"";
+   var args=Process.GetCurrentProcess().Id+" "+selected.id+" "+token+" \""+meshExe+"\"";
    var p=Process.Start(new ProcessStartInfo(tool,args){UseShellExecute=true,Verb="runas",WorkingDirectory=Application.StartupPath});
    filterProcess=p;
    for(int i=0;i<100;i++){

@@ -65,7 +65,7 @@ int WINAPI wWinMain(HINSTANCE,HINSTANCE,PWSTR,int){
     if(!parent||!ready||!stop)return ERROR_INVALID_HANDLE;
     PWSTR local=nullptr;
     if(FAILED(SHGetKnownFolderPath(FOLDERID_LocalAppData,0,nullptr,&local)))return ERROR_PATH_NOT_FOUND;
-    std::wstring path=std::wstring(local)+L"\\OrbitLAN\\4.0.0-roster\\porthole.exe";
+    std::wstring path=std::wstring(local)+L"\\OrbitLAN\\4.0.0-roster\\OrbitMesh.exe";
     CoTaskMemFree(local);if(_wcsicmp(path.c_str(),argv[4]))return ERROR_BAD_PATHNAME;
     FWP_BYTE_BLOB* app=nullptr;
     DWORD err=FwpmGetAppIdFromFileName0(path.c_str(),&app);
@@ -84,5 +84,3 @@ int WINAPI wWinMain(HINSTANCE,HINSTANCE,PWSTR,int){
     FwpmEngineClose0(engine);
     return err;
 }
-
-
