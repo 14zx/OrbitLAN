@@ -1,5 +1,7 @@
 # Orbit LAN
 
+> **Orbit LAN — неофициальная переработка [Porthole](https://github.com/SeStudio/porthole) для Windows.** Автор оригинала — **Ruslan Norberg ([SeStudio](https://github.com/SeStudio))**. Orbit LAN использует сетевой модуль Porthole 4.0.0 и добавляет собственный интерфейс, сохранение комнат и автоматическое обнаружение миров Minecraft Java.
+
 Играйте с друзьями через интернет в режиме локальной сети. Один игрок создаёт комнату, остальные входят по ссылке или приглашению Steam. Выбирать игру в Orbit и вводить порты для создания сети не нужно.
 
 **[Скачать Orbit LAN для Windows x64](https://github.com/14zx/OrbitLAN/releases/latest/download/OrbitLAN-Setup.exe)** · [Все версии](https://github.com/14zx/OrbitLAN/releases) · [Сообщить об ошибке](https://github.com/14zx/OrbitLAN/issues)
@@ -136,6 +138,12 @@ Orbit передаёт порт мира участникам комнаты и 
 При обычном запуске установленный Orbit проверяет последний стабильный релиз GitHub. Перед установкой приложение проверяет RSA-подпись файла **update.txt** встроенным открытым ключом и сверяет SHA-256 установщика. После обновления Orbit перезапускается. Проверка обновлений внутри приложения не заменяет подпись Windows Authenticode.
 
 Настройки и комнаты хранятся на этом компьютере в **%LOCALAPPDATA%\OrbitLAN**. Записи комнат защищены Windows DPAPI и разделены по аккаунтам Steam. Облачной синхронизации нет. Удаление приложения через параметры Windows сохраняет эти данные.
+
+## Авторство
+
+[Porthole](https://porthole.sestudio.org/) — Copyright (C) 2026 Ruslan Norberg. Исходный код Porthole распространяется по лицензии [GPL-3.0-or-later](https://github.com/SeStudio/porthole/blob/v4.0.0/LICENSE). Для названия, логотипов и графики действуют [отдельные условия](https://github.com/SeStudio/porthole/blob/v4.0.0/LICENSE-ASSETS).
+
+Orbit LAN развивается независимо от SeStudio. Вопросы по этой переработке можно задать в [Issues Orbit LAN](https://github.com/14zx/OrbitLAN/issues).
 
 ## Сборка
 
