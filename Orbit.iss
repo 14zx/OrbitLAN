@@ -25,6 +25,7 @@ Name: "en"; MessagesFile: "compiler:Default.isl"
 [Tasks]
 Name: desktopicon; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
 [Files]
+Source: "build\OrbitAdapter.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "build\OrbitLAN.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "version.txt"; DestDir: "{app}"; DestName: "orbit-installed.flag"; Flags: ignoreversion
 Source: "README.md"; DestDir: "{app}"; Flags: ignoreversion
