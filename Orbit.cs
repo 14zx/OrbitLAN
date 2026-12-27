@@ -34,7 +34,7 @@ partial class Orbit:Form {
  Button routeMenu; Label inviteInfo; ComboBox route; Button kick; CheckBox wider;
  static Bitmap FetchAvatar(string id){
  using(var client=new WebClient()){
- client.Headers["User-Agent"]="OrbitLAN/3.12";
+ client.Headers["User-Agent"]="OrbitLAN/3.12.1";
  string xml=client.DownloadString("https://steamcommunity.com/profiles/"+id+"/?xml=1");
  var match=Regex.Match(xml,@"<avatarMedium>\s*(?:<!\[CDATA\[)?(https://avatars(?:\.[a-z0-9-]+)?\.steamstatic\.com/[a-fA-F0-9]{40}_medium\.jpg)");
  if(!match.Success)return null;
@@ -407,7 +407,7 @@ partial class Orbit:Form {
  var found=rooms.Find(x=>x.Guest&&Invite(x)==link);
  if(found!=null){Populate(found);SelectRoom(found);}else route.SelectedIndex=preferred;
  hint.Text="Приглашение из Steam";status.Text="●   Приглашение принято";
- if(WindowState==FormWindowState.Minimized)WindowState=FormWindowState.Normal;
+ RestoreWindow();
  Activate();start.Focus();
  }
  void OpenInbox(){
@@ -555,8 +555,46 @@ partial class Orbit:Form {
  };
  if(previewSettings)Snapshot(f,"settings.png");f.ShowDialog(this);}
  }
+ NotifyIcon tray;
+ void SetupTray(){
+ var menu=new ContextMenuStrip();
+ menu.Items.Add("Открыть Orbit LAN",null,delegate{RestoreWindow();});
+ menu.Items.Add(new ToolStripSeparator());
+ menu.Items.Add("Выйти",null,delegate{if(Enabled)Close();});
+ tray=new NotifyIcon{Icon=Icon,Text="Orbit LAN",ContextMenuStrip=menu};
+ tray.MouseDoubleClick+=delegate(object sender,MouseEventArgs e){
+ if(e.Button==MouseButtons.Left)RestoreWindow();
+ };
+ Resize+=delegate{
+ if(closing||WindowState!=FormWindowState.Minimized)return;
+ tray.Visible=true;
+ Hide();
+ };
+ FormClosed+=delegate{tray.Visible=false;tray.Dispose();menu.Dispose();tray=null;};
+ }
+ void RestoreWindow(){
+ if(closing||IsDisposed)return;
+ if(!Visible)Show();
+ if(WindowState==FormWindowState.Minimized)WindowState=FormWindowState.Normal;
+ if(tray!=null)tray.Visible=false;
+ Activate();
+ }
+ static bool TrayTest(Orbit a){
+ a.SetupTray();a.Show();a.Lock(true);
+ var p=Process.Start(new ProcessStartInfo(Application.ExecutablePath,"--mock"){UseShellExecute=false,CreateNoWindow=true,RedirectStandardInput=true});
+ a.proc=p;a.live=true;a.pump.Start();
+ bool ok=true;
+ for(int i=0;i<2;i++){
+ a.WindowState=FormWindowState.Minimized;Application.DoEvents();
+ ok&=!a.Visible&&a.tray.Visible&&a.pump.Enabled&&a.live&&!p.HasExited;
+ if(i==0)a.tray.ContextMenuStrip.Items[0].PerformClick();else a.RestoreWindow();
+ ok&=a.Visible&&!a.tray.Visible&&a.WindowState==FormWindowState.Normal&&a.proc==p&&!p.HasExited;
+ }
+ a.WindowState=FormWindowState.Minimized;a.tray.ContextMenuStrip.Items[2].PerformClick();
+ return ok&&a.tray==null&&a.proc==null&&a.closing;
+ }
  public Orbit(){appId=LoadId(PrefPath());joinSteam=Run;Dark(this);
- Text="Orbit LAN   /   3.12";BackColor=bg;ClientSize=new Size(1196,678);FormBorderStyle=FormBorderStyle.FixedSingle;MaximizeBox=false;StartPosition=FormStartPosition.CenterScreen;
+ Text="Orbit LAN   /   3.12.1";BackColor=bg;ClientSize=new Size(1196,678);FormBorderStyle=FormBorderStyle.FixedSingle;MaximizeBox=false;StartPosition=FormStartPosition.CenterScreen;
  DoubleBuffered=true;Paint+=WindowPaint; L(82,12,240,"Orbit LAN",17,39).ForeColor=Color.White; settings=B(260,12,228,"Настройки  ·  "+(appId==480?"Spacewar":("ID "+appId)),AppSettings,38);steamState=L(827,21,202,"");steam=B(1028,12,145,"Открыть Steam",delegate{try{Process.Start("steam://open/main");}catch{Note("Запустите клиент Steam вручную.");}},38);
  SteamStatus();var timer=new Timer{Interval=4000};timer.Tick+=delegate{SteamStatus();};timer.Start();
  
@@ -851,6 +889,7 @@ private_network = 'off'
  }
  [STAThread] static void Main(string[] args){ServicePointManager.SecurityProtocol=SecurityProtocolType.Tls12;if(args.Length==1&&args[0]=="--mock"){Environment.ExitCode=Console.ReadLine()=="quit"?0:2;return;}Application.EnableVisualStyles();var a=new Orbit();
  if(args.Length==1&&args[0]=="--avatar-test"){try{using(var pic=FetchAvatar("76561197960435530"))Environment.ExitCode=pic==null?1:0;}catch{Environment.ExitCode=2;}return;}
+ if(args.Length==1&&args[0]=="--tray-test"){Environment.ExitCode=TrayTest(a)?0:1;return;}
  if(args.Length==1&&args[0]=="--stop-test"){
  a.Show();a.Lock(true);var p=Process.Start(new ProcessStartInfo(Application.ExecutablePath,"--mock"){UseShellExecute=false,CreateNoWindow=true,RedirectStandardInput=true});a.proc=p;a.start.Enabled=true;a.start.PerformClick();bool success=p.WaitForExit(3500)&&p.ExitCode==0&&!a.start.Enabled;a.Stop();a.Close();Environment.ExitCode=success?0:1;return;}
  if(args.Length==1&&args[0]=="--bridge-test"){a.Show();a.Receive("{'event':'chat','steam_id':'76561190000000001','text':'OrbitLAN/MC1 56187'}");bool pass=a.remoteWorlds.Count==1&&BridgeTest();a.ReceiveWorld("76561190000000001","OrbitLAN/MC1 0");Environment.ExitCode=pass&&a.remoteWorlds.Count==0?0:1;a.Close();return;}
@@ -895,25 +934,5 @@ private_network = 'off'
  a.Mode(false);a.wider.Checked=true;ok&=a.Args().Contains("--visibility public --password "+a.secret);ok&=a.secret!=pw;a.Receive("invite only (code: 1044)");ok&=a.log.Text.Contains("1044.");a.Close();Environment.ExitCode=ok?0:1;return;}
  try{a.Register();}catch{a.Note("Не удалось зарегистрировать ссылки. Вставьте приглашение вручную.");}
  if(args.Length>0){a.Mode(true);if(args.Length==1&&args[0].Length<160)a.code.Text=args[0];if(a.ParseLink()==null){a.code.Clear();a.Note("Нужна новая ссылка Orbit LAN 3.");}else{var found=a.rooms.Find(x=>x.Guest&&Invite(x)==a.code.Text.Trim());if(found!=null){a.Populate(found);a.SelectRoom(found);}a.Note("Приглашение получено. Подтвердите подключение.");}}
- a.Shown+=delegate{a.Startup(args.Length==0);};Application.Run(a);}
+ a.SetupTray();a.Shown+=delegate{a.Startup(args.Length==0);};Application.Run(a);}
 }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
