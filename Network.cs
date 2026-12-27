@@ -37,14 +37,14 @@ partial class Orbit {
   if(net.id=="")File.Delete(NicPath());else File.WriteAllText(NicPath(),net.id);
  }
  ComboBox AdapterBox(Form f){
-  var label=new Label{Left=22,Top=559,Width=480,Height=24,Text="Сетевой адаптер Orbit   ·   со следующего сеанса",ForeColor=Color.LightSkyBlue};
-  var box=new ComboBox{Left=22,Top=587,Width=481,BackColor=field,ForeColor=Color.White,FlatStyle=FlatStyle.Flat,DropDownStyle=ComboBoxStyle.DropDownList};
+  var label=new Label{Left=22,Top=181,Width=480,Height=24,Text="Сетевой адаптер Orbit   ·   со следующего сеанса",ForeColor=Color.LightSkyBlue};
+  var box=new ComboBox{Left=22,Top=211,Width=481,BackColor=field,ForeColor=Color.White,FlatStyle=FlatStyle.Flat,DropDownStyle=ComboBoxStyle.DropDownList};
   StyleList(box);var id=SelectedNic();var items=Interfaces();
   var chosen=items.Find(x=>x.id==id);
   if(chosen==null){chosen=new Nic{id=id,title="Адаптер недоступен — выберите другой"};items.Add(chosen);}
   foreach(var i in items)box.Items.Add(i);
   box.SelectedItem=chosen;
-  var note=new Label{Left=22,Top=624,Width=486,Height=53,ForeColor=muted,Font=new Font("Segoe UI",9),Text="Ручной выбор ограничивает внешний трафик Porthole и требует прав администратора. Если VPN перехватывает маршрут, соединение может не установиться."};
+  var note=new Label{Left=22,Top=252,Width=486,Height=53,ForeColor=muted,Font=new Font("Segoe UI",9),Text="Ручной выбор ограничивает внешний трафик Porthole и требует прав администратора. Если VPN перехватывает маршрут, соединение может не установиться."};
   f.Controls.AddRange(new Control[]{label,box,note});return box;
  }
  Process filterProcess;

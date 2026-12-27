@@ -14,7 +14,6 @@ using System.Windows.Forms;
 partial class Orbit {
  [DllImport("user32.dll")] static extern bool AllowSetForegroundWindow(int pid);
  [DllImport("kernel32.dll")] static extern bool GetNamedPipeServerProcessId(Microsoft.Win32.SafeHandles.SafePipeHandle pipe,out int pid);
- static bool restartAfterExit;
  static string InstanceKey(){
   return "OrbitLAN-"+WindowsIdentity.GetCurrent().User.Value+"-"+Process.GetCurrentProcess().SessionId;
  }
@@ -39,8 +38,8 @@ partial class Orbit {
   if(!Regex.IsMatch(link,@"\Aorbitlan://lan/[a-zA-Z0-9]{3,24}/[a-fA-F0-9]{32}/?\z",RegexOptions.IgnoreCase|RegexOptions.CultureInvariant)){
    Note("Некорректная ссылка Orbit LAN.");return;
   }
-  manual=true;updateDeferred=true;
-  if(busy||proc!=null||preparing||!Enabled){QueueInvite(link);return;}
+  manual=true;
+  if(installing||busy||proc!=null||preparing||!Enabled){QueueInvite(link);return;}
   LoadSteamInvite(link);
   Note("Приглашение получено. Подтвердите подключение.");
  }
@@ -103,11 +102,6 @@ partial class Orbit {
      RunMain(window,args);
     }
    }finally{gate.ReleaseMutex();}
-  }
-  if(restartAfterExit){
-   var next=new ProcessStartInfo(Application.ExecutablePath,"--restarted "+Process.GetCurrentProcess().Id){UseShellExecute=false};
-   SetSteamId(LoadId(PrefPath()),next);
-   Process.Start(next);
   }
  }
 }

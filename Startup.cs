@@ -78,11 +78,67 @@ partial class Orbit {
  }
  class ReleaseClient:WebClient{
  protected override WebRequest GetWebRequest(Uri uri){
- var req=(HttpWebRequest)base.GetWebRequest(uri);req.Timeout=12000;req.ReadWriteTimeout=12000;req.UserAgent="OrbitLAN";return req;
+ var req=(HttpWebRequest)base.GetWebRequest(uri);req.CachePolicy=new System.Net.Cache.RequestCachePolicy(System.Net.Cache.RequestCacheLevel.NoCacheNoStore);req.Timeout=8000;req.ReadWriteTimeout=12000;req.UserAgent="OrbitLAN";return req;
  }}
- bool manual;
- bool updateDeferred;
- bool CanInstall(){return !closing&&!updateDeferred&&proc==null&&!busy&&!preparing&&pending.Count==0;}
+ bool manual,checkingRelease,installing,previewUpdate;
+ Button updates;
+ Version available;
+ string availableHash;
+ readonly Timer releaseTimer=new Timer{Interval=30*60*1000};
+ bool CanInstall(){return !closing&&proc==null&&!busy&&!preparing&&pending.Count==0;}
+ void UpdateCaption(){
+ if(closing)return;
+ updates.Enabled=!checkingRelease&&!installing;
+ updates.Text=installing?"Загрузка…":checkingRelease?"Проверяю…":available==null?"Обновления":"Обновиться";
+ updates.BackColor=available==null?field:blue;
+ }
+ void SetAvailable(Version version,string digest){
+ bool fresh=version>new Version(Application.ProductVersion);
+ bool notify=fresh&&available!=version;
+ available=fresh?version:null;availableHash=fresh?digest:null;
+ UpdateCaption();
+ if(notify){
+  Note("Доступна версия "+version+". Нажмите «Обновиться» вверху.");
+  if(tray!=null&&tray.Visible)tray.ShowBalloonTip(5000,"Orbit LAN "+version,"Доступно обновление. Откройте Orbit, чтобы установить его.",ToolTipIcon.Info);
+ }
+ }
+ async Task CheckRelease(bool interactive){
+ if(checkingRelease||installing||closing)return;
+ checkingRelease=true;UpdateCaption();
+ try{
+  string digest=null;
+  var version=await Task.Run(()=>{using(var wc=new ReleaseClient())return SignedVersion(wc.DownloadString(Releases+"latest/download/update.txt"),out digest);});
+  if(closing)return;
+  if(version==null)throw new Exception("Подпись не совпадает.");
+  SetAvailable(version,digest);
+  if(interactive&&available==null)Note("Установлена последняя версия Orbit LAN.");
+ }catch(Exception e){if(!closing)Note("Не удалось проверить обновления. "+e.Message);}
+ finally{checkingRelease=false;UpdateCaption();}
+ }
+ bool OfferUpdate(){
+ using(var f=new Form{Text="Orbit LAN  •  Обновление",ClientSize=new System.Drawing.Size(440,205),StartPosition=FormStartPosition.CenterParent,FormBorderStyle=FormBorderStyle.FixedDialog,MaximizeBox=false,MinimizeBox=false,BackColor=bg,ForeColor=System.Drawing.Color.White,Font=new System.Drawing.Font("Segoe UI",11)}){
+  Dark(f);
+  var title=new Label{Left=22,Top=18,Width=400,Height=38,Text="Доступна версия "+available,Font=new System.Drawing.Font("Segoe UI Semibold",16)};
+  var note=new Label{Left=22,Top=65,Width=397,Height=64,ForeColor=muted,Text="После установки Orbit перезапустится. Если отложить обновление, его можно запустить кнопкой в верхней панели."};
+  var later=DialogButton("Позже",22,142,163,42,field);later.DialogResult=DialogResult.Cancel;
+  var now=DialogButton("Обновиться",197,142,221,42,blue);now.DialogResult=DialogResult.OK;
+  f.Controls.AddRange(new Control[]{title,note,later,now});f.CancelButton=later;
+  if(previewUpdate)Snapshot(f,"update-prompt.png");
+  return f.ShowDialog(this)==DialogResult.OK;
+ }}
+ async Task<bool> OfferAndInstall(){
+ if(available==null||installing||closing||!Enabled)return false;
+ if(!CanInstall()){Note("Для обновления завершите сеанс и проверьте входящие приглашения.");return false;}
+ if(!OfferUpdate()||!CanInstall())return false;
+ installing=true;UpdateCaption();
+ try{return await Upgrade(available,availableHash);}
+ finally{installing=false;UpdateCaption();}
+ }
+ async void UpdateClicked(){
+ if(available==null)await CheckRelease(true);
+ if(!installing&&!closing)await OfferAndInstall();
+ }
+ async void PeriodicCheck(object sender,EventArgs e){await CheckRelease(false);}
  static void DownloadSetup(string url,string file,Action<int> report){
   var req=(HttpWebRequest)WebRequest.Create(url);
   req.Timeout=20000;req.ReadWriteTimeout=20000;req.UserAgent="OrbitLAN";
@@ -101,14 +157,10 @@ partial class Orbit {
    if(read==0||(total>0&&read!=total))throw new IOException("Загрузка прервалась.");
   }
  }
- async Task<bool> Upgrade(){
+ async Task<bool> Upgrade(Version version,string digest){
  string temp=null;
  try{
- string digest=null;
- var version=await Task.Run(()=>{using(var wc=new ReleaseClient())return SignedVersion(wc.DownloadString(Releases+"latest/download/update.txt"),out digest);});
- if(version==null)throw new Exception("Подпись не совпадает.");
- if(version<=new Version(Application.ProductVersion)||closing)return false;
- string folder=Path.Combine(Path.GetDirectoryName(PrefPath()),"updates");Directory.CreateDirectory(folder);
+ string folder=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"OrbitLAN","updates");Directory.CreateDirectory(folder);
  string setup=Path.Combine(folder,"Orbit-"+version+"-"+digest.Substring(0,12)+".exe");
  if(!File.Exists(setup)||!Matches(setup,digest)){
   Note("Загружаю Orbit LAN "+version+"…");
@@ -134,7 +186,7 @@ partial class Orbit {
  Note("Обновление "+version+" загружено и проверено.");
  while(!Enabled&&CanInstall())await Task.Delay(300);
  if(closing)return false;
- if(!CanInstall()){Note("Обновление сохранено до следующего запуска Orbit.");return false;}
+ if(!CanInstall()){Note("Установщик сохранён. Нажмите «Обновиться» после завершения сеанса.");return false;}
  using(var locked=new FileStream(setup,FileMode.Open,FileAccess.Read,FileShare.Read)){
  if(!Matches(setup,digest))throw new Exception("Ошибка проверки установщика.");
  Note("Устанавливаю Orbit LAN "+version+"…");
@@ -149,7 +201,12 @@ partial class Orbit {
  async void Startup(bool normal){
  foreach(Control c in Controls)if(c!=journal)c.MouseDown+=delegate{manual=true;};
  KeyPreview=true;KeyDown+=delegate{manual=true;};
- if(normal&&File.Exists(Path.Combine(Application.StartupPath,"orbit-installed.flag"))&&await Upgrade())return;
+ releaseTimer.Tick+=PeriodicCheck;releaseTimer.Start();
+ if(normal&&!startHidden){
+  var check=CheckRelease(false);await Task.WhenAny(check,Task.Delay(4000));
+  if(!manual&&!closing&&Visible&&available!=null&&CanInstall()&&await OfferAndInstall())return;
+ }else PeriodicCheck(this,EventArgs.Empty);
+ while(installing&&!closing)await Task.Delay(150);
  if(closing)return;
  BeginAuto();
  if(!normal||!ResumeEnabled())return;

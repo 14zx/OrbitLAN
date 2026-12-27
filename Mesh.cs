@@ -19,10 +19,10 @@ partial class Orbit {
   }finally{if(File.Exists(tmp))File.Delete(tmp);}
  }
  static readonly string[] AppKeys={"PORTHOLE_APP_ID","SteamAppId","SteamGameId"};
- static void SetSteamId(uint id,ProcessStartInfo child){
+ static void SetSpacewar(ProcessStartInfo child){
   foreach(string key in AppKeys){
-   if(child==null)Environment.SetEnvironmentVariable(key,id.ToString());
-   else child.EnvironmentVariables[key]=id.ToString();
+   if(child==null)Environment.SetEnvironmentVariable(key,appId.ToString());
+   else child.EnvironmentVariables[key]=appId.ToString();
   }
  }
  string meshHost="";
@@ -53,8 +53,8 @@ partial class Orbit {
   if(a.PlayerRoute(p)!="Relay sto")return false;
   a.Receive("{'event':'orbit_mesh','host':'2','links':[]}");
   var child=new ProcessStartInfo{UseShellExecute=false};
-  child.EnvironmentVariables["PORTHOLE_APP_ID"]="480";SetSteamId(629520,child);
-  foreach(var k in AppKeys)if(child.EnvironmentVariables[k]!="629520")return false;
+  foreach(var k in AppKeys)child.EnvironmentVariables[k]="12345";SetSpacewar(child);
+  foreach(var k in AppKeys)if(child.EnvironmentVariables[k]!="480")return false;
   return a.PlayerRoute(p)=="Через хоста";
  }
 }
