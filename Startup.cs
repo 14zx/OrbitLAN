@@ -90,7 +90,7 @@ partial class Orbit {
  if(closing)return;
  updates.Enabled=!checkingRelease&&!installing;
  updates.Text=installing?"Загрузка…":checkingRelease?"Проверяю…":available==null?"Обновления":"Обновиться";
- updates.BackColor=available==null?field:blue;
+ updates.BackColor=available==null?rail:blue;
  }
  void SetAvailable(Version version,string digest){
  bool fresh=version>new Version(Application.ProductVersion);
@@ -98,7 +98,7 @@ partial class Orbit {
  available=fresh?version:null;availableHash=fresh?digest:null;
  UpdateCaption();
  if(notify){
-  Note("Доступна версия "+version+". Нажмите «Обновиться» вверху.");
+  Note("Доступна версия "+version+". Нажмите «Обновиться» слева.");
   if(tray!=null&&tray.Visible)tray.ShowBalloonTip(5000,"Orbit LAN "+version,"Доступно обновление. Откройте Orbit, чтобы установить его.",ToolTipIcon.Info);
  }
  }
