@@ -35,7 +35,7 @@ partial class Orbit:Form {
  ComboBox route; Button kick; CheckBox wider;
  static Bitmap FetchAvatar(string id){
  using(var client=new WebClient()){
- client.Headers["User-Agent"]="OrbitLAN/4.2.0";
+ client.Headers["User-Agent"]="OrbitLAN/4.2.1";
  string xml=client.DownloadString("https://steamcommunity.com/profiles/"+id+"/?xml=1");
  var match=Regex.Match(xml,@"<avatarMedium>\s*(?:<!\[CDATA\[)?(https://avatars(?:\.[a-z0-9-]+)?\.steamstatic\.com/[a-fA-F0-9]{40}_medium\.jpg)");
  if(!match.Success)return null;
@@ -101,7 +101,7 @@ partial class Orbit:Form {
  inviteSteam=ActionAt(674,35,162,"Пригласить","E8FA",()=>FriendsDialog(false),blue);
  kick=new Button();rows.SelectedIndexChanged+=delegate{UpdateKick();RenderStats();space.Invalidate();};rows.BackColor=panel;rows.DrawItem+=DrawPlayer;
  empty=L(865,258,285,"Игроки появятся после подключения.",10,58);empty.TextAlign=ContentAlignment.MiddleCenter;
- rows.MouseUp+=delegate(object o,MouseEventArgs ev){if(ev.Button!=MouseButtons.Right)return;int ix=rows.IndexFromPoint(ev.Location);if(ix<0)return;var pl=(Player)rows.Items[ix];WorldBridge b;if(bridges.TryGetValue(pl.id,out b)){try{Clipboard.SetText(b.ip+":"+b.port);Note("Адрес мира скопирован. Вставьте в «Прямое подключение».");}catch{Note("Буфер обмена занят.");}}else Note("Объявление мира ещё не получено.");};rows.DoubleClick+=delegate{var p=rows.SelectedItem as Player;if(p!=null&&!String.IsNullOrEmpty(p.ip))try{Clipboard.SetText(p.ip);Note("IP скопирован.");}catch{Note("Буфер обмена занят.");}};
+ rows.MouseUp+=delegate(object o,MouseEventArgs ev){if(ev.Button!=MouseButtons.Right)return;int ix=rows.IndexFromPoint(ev.Location);if(ix<0)return;var pl=(Player)rows.Items[ix];WorldBridge b;if(bridges.TryGetValue(pl.id,out b)&&b.listener!=null){try{Clipboard.SetText(b.ip+":"+b.port);Note("Адрес мира скопирован. Вставьте в «Прямое подключение».");}catch{Note("Буфер обмена занят.");}}else Note("Объявление мира ещё не получено.");};rows.DoubleClick+=delegate{var p=rows.SelectedItem as Player;if(p!=null&&!String.IsNullOrEmpty(p.ip))try{Clipboard.SetText(p.ip);Note("IP скопирован.");}catch{Note("Буфер обмена занят.");}};
  }
  void RefreshPlayers(){
  if(proc==null||!live)return;
@@ -499,7 +499,7 @@ partial class Orbit:Form {
  return ok&&a.tray==null&&a.proc==null&&a.closing;
  }
  public Orbit(){ReadLook();SetSpacewar(null);joinSteam=Run;Dark(this);
- Text="Orbit LAN   /   4.2.0";BackColor=bg;ClientSize=new Size(1200,720);FormBorderStyle=FormBorderStyle.FixedSingle;MaximizeBox=false;StartPosition=FormStartPosition.CenterScreen;
+ Text="Orbit LAN   /   4.2.1";BackColor=bg;ClientSize=new Size(1200,720);FormBorderStyle=FormBorderStyle.FixedSingle;MaximizeBox=false;StartPosition=FormStartPosition.CenterScreen;
  DoubleBuffered=true;Paint+=WindowPaint;BuildGraphite();Mode(false);ApplyZoom();
  SteamStatus();Note("Minecraft Java · откройте мир для сети.");
  var timer=new Timer{Interval=2000};timer.Tick+=delegate{if(sampleMode)return;SteamStatus();CheckLan();NetworkTick();RefreshPlayers();LocalWorlds();WorldTick();Pulse();CheckStatus();};timer.Start();
@@ -529,10 +529,20 @@ partial class Orbit:Form {
  HashSet<System.Net.Sockets.TcpClient> clients=new HashSet<System.Net.Sockets.TcpClient>();
  public WorldBridge(string host,int remote){
  ip=host;port=remote;listener=new System.Net.Sockets.TcpListener(IPAddress.Loopback,0);
- listener.Start();Accept();}
+ listener.Start();Accept(listener);}
+ public void Pause(){
+  var previous=listener;listener=null;
+  if(previous!=null)previous.Stop();
+ }
+ public void Publish(int remote){
+  port=remote;
+  if(listener!=null)return;
+  var next=new System.Net.Sockets.TcpListener(IPAddress.Loopback,0);
+  next.Start();listener=next;Accept(next);
+ }
  public int LocalPort {get{return ((IPEndPoint)listener.LocalEndpoint).Port;}}
- async void Accept(){
- try{while(listener!=null){var c=await listener.AcceptTcpClientAsync();if(listener==null||clients.Count>=12)c.Close();else Serve(c);}}
+ async void Accept(System.Net.Sockets.TcpListener source){
+ try{while(listener==source){var c=await source.AcceptTcpClientAsync();if(listener!=source||clients.Count>=12)c.Close();else Serve(c);}}
  catch(Exception){}}
  async void Serve(System.Net.Sockets.TcpClient c){
  clients.Add(c);
@@ -544,7 +554,7 @@ partial class Orbit:Form {
  await Task.WhenAny(a.CopyToAsync(b),b.CopyToAsync(a));
  }}catch(Exception){}finally{clients.Remove(c);}
  }
- public void Close(){var l=listener;listener=null;if(l!=null)l.Stop();foreach(var c in new List<System.Net.Sockets.TcpClient>(clients))c.Close();}
+ public void Close(){Pause();foreach(var c in new List<System.Net.Sockets.TcpClient>(clients))c.Close();}
  }
  Dictionary<string,WorldBridge> bridges=new Dictionary<string,WorldBridge>();
  Dictionary<string,int> remoteWorlds=new Dictionary<string,int>();
@@ -562,7 +572,16 @@ partial class Orbit:Form {
  if(id==self||!Regex.IsMatch(id,@"\A\d{17}\z"))return;
  var m=Regex.Match(msg,@"\AOrbitLAN/MC1 (\d{1,5})\z");if(!m.Success)return;
  int n=int.Parse(m.Groups[1].Value);if(n>65535)return;
- if(n==0){CloseWorld(id);return;}
+ if(n==0){
+  // Losing the announcement does not mean that Minecraft ended its TCP session.
+  remoteWorlds.Remove(id);
+  WorldBridge existing;
+  if(bridges.TryGetValue(id,out existing)){
+   existing.Pause();
+   Note("Minecraft · объявление мира снято. Активные соединения сохранены.");
+  }
+  return;
+ }
  remoteWorlds[id]=n;
  }
  void LocalWorlds(){
@@ -571,9 +590,12 @@ partial class Orbit:Form {
  Player p;if(!players.TryGetValue(id,out p)||!SameLan(address,p.ip))continue;
  int port=remoteWorlds[id];WorldBridge b;
  try{
- if(!bridges.TryGetValue(id,out b)||b.ip!=p.ip||b.port!=port){
- if(b!=null)b.Close();
- b=new WorldBridge(p.ip,port);bridges[id]=b;
+ if(!bridges.TryGetValue(id,out b)||b.ip!=p.ip||b.port!=port||b.listener==null){
+ if(b!=null&&b.ip==p.ip)b.Publish(port);
+ else{
+  if(b!=null)b.Close();
+  b=new WorldBridge(p.ip,port);bridges[id]=b;
+ }
  Note("Minecraft • мир получен от "+p.name+". Откройте «Сетевая игра». ПКМ по игроку копирует адрес мира.");
  }
  using(var udp=new System.Net.Sockets.UdpClient(new IPEndPoint(IPAddress.Loopback,0))){
@@ -597,6 +619,10 @@ partial class Orbit:Form {
  while(!task.IsCompleted&&DateTime.UtcNow<until){Application.DoEvents();System.Threading.Thread.Sleep(10);}
  if(!task.IsCompleted)return false;
  using(var r=task.Result){
+ bridge.Pause();
+ if(bridge.listener!=null)return false;
+ bridge.Publish(((IPEndPoint)server.LocalEndpoint).Port);
+ if(bridge.listener==null)return false;
  c.GetStream().WriteByte(32);r.GetStream().WriteByte(64);
  while((r.Available==0||c.Available==0)&&DateTime.UtcNow<until){Application.DoEvents();System.Threading.Thread.Sleep(10);}
  return r.Available>0&&c.Available>0&&r.GetStream().ReadByte()==32&&c.GetStream().ReadByte()==64;
@@ -623,8 +649,7 @@ partial class Orbit:Form {
  }}
  return paths;
  }
- static int PublishedPort(string tail){
- int port=0;
+ static int PublishedPort(string tail,int port=0){
  foreach(string line in tail.Split('\n')){
  if(line.Contains("[CHAT]"))continue;
  if(line.Contains("Unpublishing integrated server")||line.Contains("Stopping server")||line.Contains("Starting integrated minecraft server"))port=0;
@@ -633,16 +658,55 @@ partial class Orbit:Form {
  }
  return port<=65535?port:0;
  }
- static List<int> PublishedWorlds(List<string> paths,string ip){
+ // Each poll only reads new bytes. Keep a tail to detect replacement and
+ // reparse publication lines split between consecutive writes.
+ class WorldLog {
+  long offset;
+  int port;
+  bool skipping;
+  byte[] checkpoint=new byte[0];
+  string partial="";
+  public int Read(FileStream f){
+   if(offset>0&&f.Length>=offset){
+    f.Position=offset-checkpoint.Length;
+    var check=new byte[checkpoint.Length];
+    if(f.Read(check,0,check.Length)!=check.Length||!checkpoint.SequenceEqual(check))offset=0;
+   }else offset=0;
+   if(offset==0){port=0;partial="";skipping=false;checkpoint=new byte[0];}
+   f.Position=offset;
+   if(f.Length>offset){
+    var chunk=new byte[65536];
+    int n;
+    while((n=f.Read(chunk,0,chunk.Length))>0){
+     string text=partial+Encoding.UTF8.GetString(chunk,0,n);
+     int start=0,end;
+     while((end=text.IndexOf('\n',start))>=0){
+      if(!skipping&&end-start<=16384)port=PublishedPort(text.Substring(start,end-start),port);
+      skipping=false;start=end+1;
+     }
+     skipping=skipping||text.Length-start>16384;
+     partial=skipping?"":text.Substring(start);
+     offset=f.Position;
+     checkpoint=new byte[Math.Min(n,256)];
+     Buffer.BlockCopy(chunk,n-checkpoint.Length,checkpoint,0,checkpoint.Length);
+    }
+   }
+   return partial.Length==0?port:PublishedPort(partial,port);
+  }
+ }
+ readonly Dictionary<string,WorldLog> worldLogs=new Dictionary<string,WorldLog>();
+ static List<int> PublishedWorlds(List<string> paths,string ip,Dictionary<string,WorldLog> cache=null){
+ if(cache==null)cache=new Dictionary<string,WorldLog>();
+ foreach(var old in cache.Keys.Where(k=>!paths.Contains(k)).ToList())cache.Remove(old);
  var result=new List<int>();if(paths.Count==0)return result;
  var listeners=System.Net.NetworkInformation.IPGlobalProperties.GetIPGlobalProperties().GetActiveTcpListeners();
  foreach(var path in paths)try{
  using(var f=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.ReadWrite|FileShare.Delete)){
- f.Position=Math.Max(0,f.Length-1048576);
- using(var reader=new StreamReader(f)){
- int port=PublishedPort(reader.ReadToEnd());if(port==0)continue;
+ WorldLog cursor;
+ if(!cache.TryGetValue(path,out cursor))cache[path]=cursor=new WorldLog();
+ int port=cursor.Read(f);if(port==0)continue;
  foreach(var ep in listeners)if(ep.Port==port&&(ep.Address.Equals(IPAddress.Any)||ep.Address.Equals(IPAddress.IPv6Any)||ep.Address.ToString()==ip)&&!result.Contains(port))result.Add(port);
- }}
+ }
  }catch(IOException){}catch(UnauthorizedAccessException){}
  return result;
  }
@@ -660,7 +724,7 @@ partial class Orbit:Form {
  var session=proc;string local=address;checkingWorld=true;
  try{
  if(DateTime.UtcNow>=nextScan){nextScan=DateTime.UtcNow.AddSeconds(12);gameLogs=await Task.Run(()=>MinecraftLogs());}
- var ports=await Task.Run(()=>PublishedWorlds(gameLogs,local));
+ var ports=await Task.Run(()=>PublishedWorlds(gameLogs,local,worldLogs));
  if(IsDisposed||session!=proc||!live||address!=local)return;
  string signature=string.Join(",",ports);
  if(advertised!=signature){advertised=signature;Note(signature==""?"Minecraft • мир закрыт":"Minecraft • мир обнаружен, отправляю объявления в комнату.");}
@@ -683,6 +747,20 @@ partial class Orbit:Form {
  File.WriteAllText(path,line);
  var ports=PublishedWorlds(new List<string>{path},"127.0.0.1");
  if(ports.Count!=1||ports[0]!=port||PublishedPort(line+"\nUnpublishing integrated server")!=0)return false;
+ var cache=new Dictionary<string,WorldLog>();var paths=new List<string>{path};
+ if(!PublishedWorlds(paths,"127.0.0.1",cache).Contains(port))return false;
+ File.AppendAllText(path,"\n"+new string('x',1200000)+"\n[CHAT] Stopping server\n");
+ if(!PublishedWorlds(paths,"127.0.0.1",cache).Contains(port)||!PublishedWorlds(paths,"127.0.0.1").Contains(port))return false;
+ File.AppendAllText(path,"[CHAT] "+line+"\nStopping server\n");
+ if(PublishedWorlds(paths,"127.0.0.1",cache).Count!=0)return false;
+ File.AppendAllText(path,"Published LAN server on po");
+ if(PublishedWorlds(paths,"127.0.0.1",cache).Count!=0)return false;
+ File.AppendAllText(path,"rt "+port+"\n");
+ if(!PublishedWorlds(paths,"127.0.0.1",cache).Contains(port))return false;
+ File.WriteAllText(path,"New game\n");
+ if(PublishedWorlds(paths,"127.0.0.1",cache).Count!=0)return false;
+ File.WriteAllText(path,line);
+ if(!PublishedWorlds(paths,"127.0.0.1",cache).Contains(port))return false;
  listener.Stop();if(PublishedWorlds(new List<string>{path},"127.0.0.1").Count!=0)return false;
  using(var rx=new System.Net.Sockets.UdpClient(new IPEndPoint(IPAddress.Loopback,0)))
  using(var tx=new System.Net.Sockets.UdpClient(new IPEndPoint(IPAddress.Loopback,0))){
