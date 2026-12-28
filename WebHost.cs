@@ -145,7 +145,7 @@ partial class Orbit {
   var m=p.stats;bool fresh=!p.offline&&Fresh(p);
   return new{p.id,name=NameOf(p.id),photo=Portrait(p.avatar),p.offline,host=IsOwner(p),me=self==p.id,
    ip=p.offline?null:p.ip,world=World(p),via=p.id==self?(guest?"Игрок":"Хост"):PlayerRoute(p),ping=Latency(p),
-   version=p.id==self?"4.2.1":m.version,kick=KickCommand(p)!=null&&!p.offline,
+   version=p.id==self?"4.2.2":m.version,kick=KickCommand(p)!=null&&!p.offline,
    info=p.offline?"Не в сети":p.id==self?"Ваш компьютер":Details(p)+"\r\n"+Loss(p),
    jitter=fresh&&m.jitter>=0?m.jitter.ToString("0.#")+" мс":"—",
    loss=fresh&&m.quality>=0&&m.quality<=1?((1-m.quality)*100).ToString("0.#")+" %":"—",

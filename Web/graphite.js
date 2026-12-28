@@ -110,7 +110,7 @@ const list=(k,t,items,v,values=items)=>`<label>${t}<select id="${k}">${items.map
 const routes=i=>list('route','Маршрут соединения',['Автоматически','Приоритет прямого P2P','Только Steam Relay'],i,[0,1,2]);
 const warning='<p>Прямой P2P может раскрыть ваш внешний IP. Участники сети получат доступ к сетевым службам ПК.</p>';
 function options(o){
- modal('Настройки Orbit',`<div class="row">${btn('refresh',s.update,'','update')}<small>Orbit LAN 4.2.1</small></div>
+ modal('Настройки Orbit',`<div class="row">${btn('refresh',s.update,'','update')}<small>Orbit LAN 4.2.2</small></div>
  ${check('resume','При запуске входить в последнюю комнату',o.resume)}
  ${check('login','Запускать вместе с Windows сразу в трей',o.login)}
  ${check('tray','При закрытии сворачивать в трей',o.tray)}

@@ -161,7 +161,7 @@ partial class Orbit {
   graph.Invalidate();
  }
  string Report(){
-  var lines=new List<string>{"Orbit LAN 4.2.1 · "+route.Text+" · "+players.Count};
+  var lines=new List<string>{"Orbit LAN 4.2.2 · "+route.Text+" · "+players.Count};
   foreach(var p in players.Values)if(p.id!=self){
    var r=PlayerRoute(p)??"—";if(r.StartsWith("Relay"))r="Steam Relay";
    lines.Add("Канал "+lines.Count+" · "+r+"\r\n"+Details(p)+"\r\n"+Loss(p));

@@ -35,7 +35,7 @@ partial class Orbit:Form {
  ComboBox route; Button kick; CheckBox wider;
  static Bitmap FetchAvatar(string id){
  using(var client=new WebClient()){
- client.Headers["User-Agent"]="OrbitLAN/4.2.1";
+ client.Headers["User-Agent"]="OrbitLAN/4.2.2";
  string xml=client.DownloadString("https://steamcommunity.com/profiles/"+id+"/?xml=1");
  var match=Regex.Match(xml,@"<avatarMedium>\s*(?:<!\[CDATA\[)?(https://avatars(?:\.[a-z0-9-]+)?\.steamstatic\.com/[a-fA-F0-9]{40}_medium\.jpg)");
  if(!match.Success)return null;
@@ -86,7 +86,7 @@ partial class Orbit:Form {
  }
  void RemovePlayer(string id){
   if(id==self)return;
-  CloseWorld(id);Player p;if(!players.TryGetValue(id,out p))return;
+  HoldWorld(id);Player p;if(!players.TryGetValue(id,out p))return;
   players.Remove(id);departed[id]=p;p.offline=true;p.left=DateTime.Now;
   p.ip=p.via=null;p.ping=p.lan=-1;p.stats=new Metrics();
   rows.Items.Remove(p);rows.Items.Add(p);
@@ -101,7 +101,7 @@ partial class Orbit:Form {
  inviteSteam=ActionAt(674,35,162,"Пригласить","E8FA",()=>FriendsDialog(false),blue);
  kick=new Button();rows.SelectedIndexChanged+=delegate{UpdateKick();RenderStats();space.Invalidate();};rows.BackColor=panel;rows.DrawItem+=DrawPlayer;
  empty=L(865,258,285,"Игроки появятся после подключения.",10,58);empty.TextAlign=ContentAlignment.MiddleCenter;
- rows.MouseUp+=delegate(object o,MouseEventArgs ev){if(ev.Button!=MouseButtons.Right)return;int ix=rows.IndexFromPoint(ev.Location);if(ix<0)return;var pl=(Player)rows.Items[ix];WorldBridge b;if(bridges.TryGetValue(pl.id,out b)&&b.listener!=null){try{Clipboard.SetText(b.ip+":"+b.port);Note("Адрес мира скопирован. Вставьте в «Прямое подключение».");}catch{Note("Буфер обмена занят.");}}else Note("Объявление мира ещё не получено.");};rows.DoubleClick+=delegate{var p=rows.SelectedItem as Player;if(p!=null&&!String.IsNullOrEmpty(p.ip))try{Clipboard.SetText(p.ip);Note("IP скопирован.");}catch{Note("Буфер обмена занят.");}};
+ rows.MouseUp+=delegate(object o,MouseEventArgs ev){if(ev.Button!=MouseButtons.Right)return;int ix=rows.IndexFromPoint(ev.Location);if(ix<0)return;var pl=(Player)rows.Items[ix];WorldBridge b;if(bridges.TryGetValue(pl.id,out b)&&b.listener!=null&&!b.Held){try{Clipboard.SetText(b.ip+":"+b.port);Note("Адрес мира скопирован. Вставьте в «Прямое подключение».");}catch{Note("Буфер обмена занят.");}}else Note("Объявление мира ещё не получено.");};rows.DoubleClick+=delegate{var p=rows.SelectedItem as Player;if(p!=null&&!String.IsNullOrEmpty(p.ip))try{Clipboard.SetText(p.ip);Note("IP скопирован.");}catch{Note("Буфер обмена занят.");}};
  }
  void RefreshPlayers(){
  if(proc==null||!live)return;
@@ -499,7 +499,7 @@ partial class Orbit:Form {
  return ok&&a.tray==null&&a.proc==null&&a.closing;
  }
  public Orbit(){ReadLook();SetSpacewar(null);joinSteam=Run;Dark(this);
- Text="Orbit LAN   /   4.2.1";BackColor=bg;ClientSize=new Size(1200,720);FormBorderStyle=FormBorderStyle.FixedSingle;MaximizeBox=false;StartPosition=FormStartPosition.CenterScreen;
+ Text="Orbit LAN   /   4.2.2";BackColor=bg;ClientSize=new Size(1200,720);FormBorderStyle=FormBorderStyle.FixedSingle;MaximizeBox=false;StartPosition=FormStartPosition.CenterScreen;
  DoubleBuffered=true;Paint+=WindowPaint;BuildGraphite();Mode(false);ApplyZoom();
  SteamStatus();Note("Minecraft Java · откройте мир для сети.");
  var timer=new Timer{Interval=2000};timer.Tick+=delegate{if(sampleMode)return;SteamStatus();CheckLan();NetworkTick();RefreshPlayers();LocalWorlds();WorldTick();Pulse();CheckStatus();};timer.Start();
@@ -511,7 +511,7 @@ partial class Orbit:Form {
   if(active)return;guest=g;Lock(false);LoadRooms();Populate(null);SelectRoom(null);
  }
  void Lock(bool on){
-  active=on;preview=null;mapOpen=false;
+  active=on;recovering=false;pendingHostIp=null;preview=null;mapOpen=false;
   if(!on){
    Withdraw();ResetWorlds();advertised="";nextScan=DateTime.MinValue;
    foreach(var pl in players.Values)if(pl.avatar!=null)pl.avatar.Dispose();
@@ -530,19 +530,24 @@ partial class Orbit:Form {
  public WorldBridge(string host,int remote){
  ip=host;port=remote;listener=new System.Net.Sockets.TcpListener(IPAddress.Loopback,0);
  listener.Start();Accept(listener);}
+ public DateTime holdUntil;
+ public bool Held {get{return holdUntil!=DateTime.MinValue;}}
+ public void Hold(){
+  if(!Held)holdUntil=DateTime.UtcNow.AddSeconds(90);
+ }
  public void Pause(){
   var previous=listener;listener=null;
   if(previous!=null)previous.Stop();
  }
  public void Publish(int remote){
-  port=remote;
+  holdUntil=DateTime.MinValue;port=remote;
   if(listener!=null)return;
   var next=new System.Net.Sockets.TcpListener(IPAddress.Loopback,0);
   next.Start();listener=next;Accept(next);
  }
  public int LocalPort {get{return ((IPEndPoint)listener.LocalEndpoint).Port;}}
  async void Accept(System.Net.Sockets.TcpListener source){
- try{while(listener==source){var c=await source.AcceptTcpClientAsync();if(listener!=source||clients.Count>=12)c.Close();else Serve(c);}}
+ try{while(listener==source){var c=await source.AcceptTcpClientAsync();if(listener!=source||Held||clients.Count>=12)c.Close();else Serve(c);}}
  catch(Exception){}}
  async void Serve(System.Net.Sockets.TcpClient c){
  clients.Add(c);
@@ -560,6 +565,21 @@ partial class Orbit:Form {
  Dictionary<string,int> remoteWorlds=new Dictionary<string,int>();
  string lastWorld="";
  DateTime syncAfter;
+ bool recovering;
+ string pendingHostIp;
+ void HoldWorld(string id){
+  remoteWorlds.Remove(id);
+  WorldBridge b;if(bridges.TryGetValue(id,out b))b.Hold();
+ }
+ void ExpireWorlds(DateTime now){
+  foreach(var pair in bridges.ToArray()){
+   var b=pair.Value;
+   if(b.Held&&now>=b.holdUntil){
+    if(departed.ContainsKey(pair.Key)&&!remoteWorlds.ContainsKey(pair.Key))CloseWorld(pair.Key);
+    else if(b.listener!=null)b.Pause();
+   }
+  }
+ }
  void CloseWorld(string id){
  WorldBridge b;if(bridges.TryGetValue(id,out b)){bridges.Remove(id);b.Close();}
  remoteWorlds.Remove(id);
@@ -577,20 +597,16 @@ partial class Orbit:Form {
   remoteWorlds.Remove(id);
   WorldBridge existing;
   if(bridges.TryGetValue(id,out existing)){
-   existing.Pause();
+   existing.Hold();
    Note("Minecraft · объявление мира снято. Активные соединения сохранены.");
   }
   return;
  }
  remoteWorlds[id]=n;
  }
- void LocalWorlds(){
- if(proc==null||!live||address=="")return;
- foreach(var id in new List<string>(remoteWorlds.Keys)){
- Player p;if(!players.TryGetValue(id,out p)||!SameLan(address,p.ip))continue;
+ WorldBridge WorldEndpoint(string id,Player p){
  int port=remoteWorlds[id];WorldBridge b;
- try{
- if(!bridges.TryGetValue(id,out b)||b.ip!=p.ip||b.port!=port||b.listener==null){
+ if(!bridges.TryGetValue(id,out b)||b.ip!=p.ip||b.port!=port||b.listener==null||b.Held){
  if(b!=null&&b.ip==p.ip)b.Publish(port);
  else{
   if(b!=null)b.Close();
@@ -598,6 +614,15 @@ partial class Orbit:Form {
  }
  Note("Minecraft • мир получен от "+p.name+". Откройте «Сетевая игра». ПКМ по игроку копирует адрес мира.");
  }
+ return b;
+ }
+ void LocalWorlds(){
+ ExpireWorlds(DateTime.UtcNow);
+ if(proc==null||!live||address=="")return;
+ foreach(var id in new List<string>(remoteWorlds.Keys)){
+ Player p;if(!players.TryGetValue(id,out p)||!SameLan(address,p.ip))continue;
+ try{
+ var b=WorldEndpoint(id,p);
  using(var udp=new System.Net.Sockets.UdpClient(new IPEndPoint(IPAddress.Loopback,0))){
  Announce(udp,new IPEndPoint(IPAddress.Loopback,4445),b.LocalPort,"Orbit LAN · "+Regex.Replace(p.name??"Minecraft",@"[\[\]\p{C}]",""));
  }
@@ -609,7 +634,7 @@ partial class Orbit:Form {
  string value=ports.Count==0?"0":ports[0].ToString();
  if(lastWorld==value&&DateTime.UtcNow<syncAfter)return;
  proc.StandardInput.WriteLine("chat OrbitLAN/MC1 "+value);
- lastWorld=value=="0"?"":value;syncAfter=DateTime.MaxValue;
+ lastWorld=value=="0"?"":value;syncAfter=DateTime.UtcNow.AddSeconds(16);
  }
  static bool BridgeTest(){
  var server=new System.Net.Sockets.TcpListener(IPAddress.Loopback,0);server.Start();
@@ -797,7 +822,7 @@ partial class Orbit:Form {
  string LanMode(){return UseService?"service":"ask";}
  void Configure(){
  if(!File.Exists(Path.Combine(dir,@"addons\bundled\virtual-lan\bin\windows-x86_64\porthole_lan.dll")))throw new Exception("Не найден модуль Virtual LAN.");
- File.WriteAllText(Path.Combine(dir,"orbit-lan.toml"),"standalone_app_id = "+appId+Environment.NewLine+"relay_mode = "+(char)34+new[]{"default","prefer_direct","force_relay"}[route.SelectedIndex]+(char)34+Environment.NewLine+"relay_cluster = '"+cluster+"'\nmembers_may_invite = "+(Allow()?"true":"false")+"\n"+@"[addon_settings.virtual-lan]
+ File.WriteAllText(Path.Combine(dir,"orbit-lan.toml"),"standalone_app_id = "+appId+Environment.NewLine+"reconnect_hold_secs = 60"+Environment.NewLine+"relay_mode = "+(char)34+new[]{"default","prefer_direct","force_relay"}[route.SelectedIndex]+(char)34+Environment.NewLine+"relay_cluster = '"+cluster+"'\nmembers_may_invite = "+(Allow()?"true":"false")+"\n"+@"[addon_settings.virtual-lan]
 lan = 'on'
 auto_join = 'on'
 admin = '"+LanMode()+@"'
@@ -840,10 +865,42 @@ private_network = 'off'
  await Task.Run(()=>{while(!p.WaitForExit(500)){}p.WaitForExit(300);});if(proc==p){Note("Сеанс завершён.");Stop();}
  }catch(Exception e){if(!IsDisposed&&proc==null){Stop();Note(e.Message);}else if(!IsDisposed){Note(e.Message);Stop();}}finally{busy=false;if(!IsDisposed){start.Enabled=true;FinishSwitch();}}
  }
+ bool RecoveryTest(){
+  sampleMode=true;guest=true;Lock(true);
+  const string host="76561190000000001";
+  self="76561190000000002";meshHost=host;live=true;
+  FindPlayer(host).ip="10.99.18.32";
+  var b=new WorldBridge("10.99.18.32",12345);
+  bridges[host]=b;remoteWorlds[host]=12345;
+  int original=b.LocalPort;
+  try{
+   Receive("{'event':'peer_disconnected','steam_id':'"+host+"','reason':'timeout'}");
+   if(live||!recovering||!b.Held||remoteWorlds.Count!=0||b.LocalPort!=original)return false;
+   Receive("{'event':'peer_connected','steam_id':'76561190000000003'}");
+   if(live||!recovering)return false;
+   Receive("addon virtual-lan: ORBIT_ROW "+host+" 10.99.18.32");
+   if(players.ContainsKey(host))return false;
+   Receive("{'event':'ready','steam_id':'"+host+"'}");
+   if(!live||recovering||!b.Held||!players.ContainsKey(host))return false;
+   Chat(host,"OrbitLAN/MC1 54321");
+   if(players[host].ip!="10.99.18.32"||WorldEndpoint(host,players[host])!=b)return false;
+   if(b.LocalPort!=original||b.Held||b.port!=54321)return false;
+   ReceiveWorld(host,"OrbitLAN/MC1 0");
+   ReceiveWorld(host,"OrbitLAN/MC1 54321");
+   if(WorldEndpoint(host,players[host]).LocalPort!=original||b.Held)return false;
+   ReceiveWorld(host,"OrbitLAN/MC1 0");if(!b.Held)return false;
+   ExpireWorlds(DateTime.UtcNow.AddMinutes(2));if(b.listener!=null)return false;
+   ResetWorlds();return bridges.Count==0&&remoteWorlds.Count==0;
+  }finally{b.Close();}
+ }
  void Receive(string line){
  if(String.IsNullOrWhiteSpace(line))return;
   var row=Regex.Match(line,@"^addon virtual-lan: ORBIT_ROW ([0-9]+) (10\.99\.[0-9]+\.[0-9]+|-)$");
- if(row.Success){string id=row.Groups[1].Value,ip=row.Groups[2].Value;if(departed.ContainsKey(id)||awaitingReturn.Contains(id))return;var peer=FindPlayer(id);if(peer.ip!=ip){peer.lan=-1;peer.stats.probes.Clear();peer.reported=false;peer.failed=0;peer.nextProbe=DateTime.MinValue;}peer.ip=ip=="-"?null:ip;UpdateRows();return;}
+ if(row.Success){string id=row.Groups[1].Value,ip=row.Groups[2].Value;if(recovering&&id==meshHost){
+   pendingHostIp=ip=="-"?null:ip;
+   return;
+  }
+  if(departed.ContainsKey(id)||awaitingReturn.Contains(id))return;var peer=FindPlayer(id);if(peer.ip!=ip){peer.lan=-1;peer.stats.probes.Clear();peer.reported=false;peer.failed=0;peer.nextProbe=DateTime.MinValue;}peer.ip=ip=="-"?null:ip;UpdateRows();return;}
  if(!line.StartsWith("{")&&line.Contains("runs a helper with administrator rights")){Note("Подтвердите запуск сетевого модуля в окне Windows.");return;}
  if(secret.Length>0)line=line.Replace(secret,"***");
  if(!line.StartsWith("{")&&(line.Contains("invite only")||line.Contains("code: 1044"))){Note("1044. Хосту нужно обновить Orbit до 3.3, создать новую комнату и прислать новую ссылку.");return;}if(!line.StartsWith("{")&&(line.Contains("friends only")||line.Contains("code: 1045"))){Note("Добавьте хоста в друзья Steam или попросите его создать публичную комнату с паролем.");return;}if(!line.StartsWith("{")){if(line.Contains("--sidecar")||line.Contains("--rendezvous"))return;Note(line);return;}
@@ -851,8 +908,36 @@ private_network = 'off'
  if(ev=="members"||ev=="member"||ev=="link"||ev=="steam_id"||ev=="peer_connected"||ev=="peer_disconnected")RosterEvent(d,ev);switch(ev){
  case "orbit_mesh":ReceiveMesh(d);SaveHost();break;case "chat":Chat(Convert.ToString(d["steam_id"]),Convert.ToString(d["text"]));break;case "static_code":if(!guest){key=d["code"].ToString();Publish();}break;
  case "lobby_ready":live=true;HostStart();UpdateKick();Publish();Note("Комната открыта. Скопируйте ссылку для друзей.");break;
- case "ready":case "peer_connected":announce=true;syncAfter=DateTime.MinValue;if(guest){live=true;if(ev=="ready"){if(d.ContainsKey("steam_id")){meshHost=Convert.ToString(d["steam_id"]);FindPlayer(meshHost);}Remember();SaveHost();RefreshPage();}}Note("Соединение с игроком установлено.");break;
- case "peer_disconnected":bool lostHost=guest&&(meshHost==""||meshHost==Convert.ToString(d["steam_id"]));if(lostHost)ResetWorlds();Note("Игрок отключился.");if(lostHost){live=false;memberAccess=false;UpdateKick();status.Text="Связь прервана";}break;
+ case "ready":case "peer_connected":{
+  string who=Convert.ToString(d["steam_id"]);
+  announce=true;syncAfter=DateTime.MinValue;
+  if(guest&&ev=="ready"){
+   if(recovering&&who==meshHost&&pendingHostIp!=null)FindPlayer(who).ip=pendingHostIp;
+   pendingHostIp=null;meshHost=who;FindPlayer(who);
+   live=true;Remember();SaveHost();
+   if(recovering){
+    recovering=false;status.Text="Связь восстановлена";
+    Note("Связь с хостом восстановлена. Обновляю список миров Minecraft.");
+    if(!sampleMode)Command("members");
+   }else Note("Соединение с хостом установлено.");
+   RefreshPage();
+  }else if(!recovering){
+   if(guest&&(meshHost==""||meshHost==who))live=true;
+   Note("Соединение с игроком установлено.");
+  }
+  break;
+ }
+ case "peer_disconnected":{
+  string who=Convert.ToString(d["steam_id"]);
+  if(guest&&meshHost!=""&&meshHost==who){
+   // The engine owns the retry loop. Do not start a second mesh process.
+   foreach(var owner in bridges.Keys.ToArray())HoldWorld(owner);
+   remoteWorlds.Clear();linkedMembers.Clear();
+   pendingHostIp=null;recovering=true;live=false;memberAccess=false;UpdateKick();
+   status.Text="Восстанавливаю связь с хостом…";Note(status.Text);RefreshPage();
+  }else Note("Игрок отключился.");
+  break;
+ }
  case "info":case "error":Note(d["message"].ToString());break;
  case "version_mismatch":Note("Версии Porthole различаются.");break;
  }}catch{Note("Не удалось прочитать событие Porthole.");}
@@ -863,6 +948,7 @@ private_network = 'off'
  using(var a=new Orbit())RunMain(a,args);}
  static void RunMain(Orbit a,string[] args){
  if(args.Length==1&&args[0]=="--switch-test"){a.Shown+=delegate{a.SwitchTest();};Application.Run(a);return;}
+ if(args.Length==1&&args[0]=="--recovery-test"){Environment.ExitCode=a.RecoveryTest()?0:1;return;}
  if(args.Length==1&&args[0]=="--web-test"){a.WebPreview();return;}
  if(args.Length==1&&args[0]=="--sync-test"){a.Shown+=delegate{a.SyncTest();};Application.Run(a);return;}
  if(args.Length==1&&args[0]=="--discovery-test"){
